@@ -1,0 +1,238 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>研究生课程交互式复习中心 · XJTU</title>
+  <style>
+    :root {
+      --bg-a: #071324;
+      --bg-b: #0b2434;
+      --bg-c: #0d2b24;
+      --glass: rgba(12, 26, 44, 0.56);
+      --glass-border: rgba(180, 226, 255, 0.24);
+      --text: #f1f7ff;
+      --text-2: #c6d9ee;
+      --text-3: #8faac9;
+    }
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--text);
+      background:
+        radial-gradient(circle at 18% 20%, rgba(30, 148, 108, 0.32), transparent 44%),
+        radial-gradient(circle at 82% 18%, rgba(56, 152, 245, 0.34), transparent 46%),
+        radial-gradient(circle at 50% 90%, rgba(16, 185, 165, 0.22), transparent 50%),
+        linear-gradient(135deg, var(--bg-a) 0%, var(--bg-b) 50%, var(--bg-c) 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 18px;
+    }
+    .hub {
+      width: 100%;
+      max-width: 1020px;
+    }
+    .hub-head {
+      text-align: center;
+      margin-bottom: 34px;
+    }
+    .hub-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 5px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 700;
+      letter-spacing: 0.4px;
+      background: rgba(92, 200, 255, 0.14);
+      border: 1px solid rgba(92, 200, 255, 0.36);
+      color: #8ad8ff;
+      margin-bottom: 14px;
+    }
+    .hub-head h1 {
+      margin: 0 0 10px;
+      font-size: clamp(24px, 4vw, 34px);
+      font-weight: 800;
+      letter-spacing: -0.3px;
+    }
+    .hub-head p {
+      margin: 0 auto;
+      max-width: 660px;
+      color: var(--text-2);
+      font-size: 14.8px;
+      line-height: 1.7;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 22px;
+    }
+    .course-card {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      text-decoration: none;
+      color: inherit;
+      border-radius: 20px;
+      overflow: hidden;
+      background: var(--glass);
+      border: 1px solid var(--glass-border);
+      backdrop-filter: blur(14px) saturate(1.35);
+      -webkit-backdrop-filter: blur(14px) saturate(1.35);
+      box-shadow: 0 18px 44px rgba(2, 8, 22, 0.45);
+      transition: transform 0.22s ease, border-color 0.22s ease, box-shadow 0.22s ease;
+    }
+    .course-card:hover {
+      transform: translateY(-5px);
+      border-color: rgba(145, 228, 255, 0.56);
+      box-shadow: 0 24px 56px rgba(2, 10, 28, 0.62);
+    }
+    .cover {
+      height: 168px;
+      background-size: cover;
+      background-position: center;
+      position: relative;
+    }
+    .cover::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: linear-gradient(180deg, rgba(6, 16, 28, 0.14) 0%, rgba(10, 22, 38, 0.88) 100%);
+    }
+    .cover-jsff { background-image: url("./jsff/assets/rainforest_day.jpg"); }
+    .cover-mks { background-image: url("./mks/assets/cosmos_night.jpg"); }
+    .cover-tag {
+      position: absolute;
+      top: 14px;
+      left: 16px;
+      z-index: 2;
+      padding: 4px 11px;
+      border-radius: 999px;
+      font-size: 11.8px;
+      font-weight: 700;
+      backdrop-filter: blur(8px);
+      border: 1px solid rgba(255, 255, 255, 0.34);
+      background: rgba(10, 26, 22, 0.58);
+      color: #e6fff3;
+    }
+    .cover-mks .cover-tag {
+      background: rgba(10, 22, 48, 0.62);
+      color: #dbeeff;
+    }
+    .body {
+      padding: 20px 22px 22px;
+      display: flex;
+      flex-direction: column;
+      flex: 1;
+      gap: 12px;
+    }
+    .body h2 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 800;
+    }
+    .body p {
+      margin: 0;
+      font-size: 13.8px;
+      color: var(--text-2);
+      line-height: 1.7;
+      flex: 1;
+    }
+    .chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 7px;
+    }
+    .chip {
+      font-size: 11.8px;
+      font-weight: 600;
+      padding: 3px 9px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.09);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      color: #d8ebff;
+    }
+    .enter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 12px;
+      border-top: 1px dashed rgba(255, 255, 255, 0.16);
+      font-size: 13.5px;
+      font-weight: 700;
+    }
+    .enter-jsff { color: #6ee7b7; }
+    .enter-mks { color: #7dd3fc; }
+    .hub-foot {
+      text-align: center;
+      margin-top: 26px;
+      font-size: 12.2px;
+      color: var(--text-3);
+    }
+    @media (max-width: 780px) {
+      .cards { grid-template-columns: 1fr; }
+    }
+  </style>
+</head>
+<body>
+  <main class="hub">
+    <header class="hub-head">
+      <div class="hub-badge">☁️ GitHub Pages 云端复习空间 · 支持手机 / 平板 / 电脑</div>
+      <h1>研究生核心课程交互式复习中心</h1>
+      <p>纯静态云端部署，内置本地全量公式字体与高清双模式光影主题。学习进度、错题本与背诵夹自动保存于当前设备浏览器。</p>
+    </header>
+
+    <section class="cards">
+      <a class="course-card" href="./jsff/index.html">
+        <div class="cover cover-jsff">
+          <span class="cover-tag">🌴 热带雨林光影 · 闭卷无计算器</span>
+        </div>
+        <div class="body">
+          <h2>《计算方法》交互式系统精讲</h2>
+          <p>全 9 章循序渐进推导精讲、10 个交互式算法与收敛实验室、24 套历年真题（2000–2026 按年份满分步骤全解）与 2 套 100 分原创全真模拟考卷。</p>
+          <div class="chips">
+            <span class="chip">9 章全考点</span>
+            <span class="chip">24 套历年真题</span>
+            <span class="chip">2 套全真模拟</span>
+            <span class="chip">10 交互动画</span>
+          </div>
+          <div class="enter-row enter-jsff">
+            <span>进入《计算方法》复习系统</span>
+            <span>立即学习 →</span>
+          </div>
+        </div>
+      </a>
+
+      <a class="course-card" href="./mks/index.html">
+        <div class="cover cover-mks">
+          <span class="cover-tag">🌌 星穹深空光影 · 600字闭卷论述</span>
+        </div>
+        <div class="body">
+          <h2>《马克思主义与当代科技》闭卷精讲</h2>
+          <p>整合 8 份《自然辩证法》核心资料，深度强化「科技发展的社会影响、中国化时代化马克思科技观、科技伦理与科技治理」三大考纲核心，配 16 道高分母题与关键词抽背。</p>
+          <div class="chips">
+            <span class="chip">绪论 + 5 章</span>
+            <span class="chip">16 道600字母题</span>
+            <span class="chip">8 大前沿案例</span>
+            <span class="chip">40 张翻翻卡</span>
+          </div>
+          <div class="enter-row enter-mks">
+            <span>进入《马克思主义与当代科技》复习系统</span>
+            <span>立即学习 →</span>
+          </div>
+        </div>
+      </a>
+    </section>
+
+    <footer class="hub-foot">
+      提示：已配置 <code>noindex</code> 与 <code>robots.txt</code> 避免搜索引擎收录 · 支持日夜双模式与全站即时搜索（快捷键 <code>/</code>）
+    </footer>
+  </main>
+</body>
+</html>

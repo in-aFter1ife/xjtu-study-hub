@@ -1,0 +1,151 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>马克思主义与当代科技 · 闭卷论述精讲与冲刺复习系统</title>
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <!-- 写实星穹深空底图与实时光学动效层（纯本地离线） -->
+  <div id="cosmos-photo-layer" class="cosmos-photo-layer" aria-hidden="true"></div>
+  <canvas id="cosmos-bg-canvas" class="cosmos-bg-canvas" aria-hidden="true"></canvas>
+
+  <div class="app-shell">
+    <!-- 顶部半透明毛玻璃导航栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-sidebar-toggle" class="icon-btn" title="折叠/展开左侧导航">☰</button>
+        <div class="brand" id="brand-home">
+          <div class="brand-badge">🌌 XJTU</div>
+          <div class="brand-text">
+            <h1>马克思主义与当代科技 · 系统精讲课程</h1>
+            <p>原《自然辩证法》8份核心资料全整合 + 当代科技前沿案例 + 600字闭卷论述特训</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="global-search" type="text" placeholder="搜索理论概念、流派(如库恩/默顿/异化)、母题或科技案例..." autocomplete="off" />
+          <span class="search-kbd">/</span>
+        </div>
+        <div id="search-dropdown" class="search-dropdown hidden"></div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="tier-filter" title="按考点重要程度筛选展示">
+          <button class="filter-pill active" data-tier="all">全部考点</button>
+          <button class="filter-pill" data-tier="core">🔥 仅看必考</button>
+        </div>
+        <button id="btn-cloze-global" class="cloze-toggle-btn" title="一键隐藏/显示所有核心得分关键词，进行闭卷抽背">🧠 关键词抽背：关</button>
+        <button id="btn-motion" class="icon-btn" title="星穹动态光影：已开启（点击关闭）">✨</button>
+        <button id="btn-theme" class="icon-btn" title="切换到晨曦天穹（日间浅色模式）">☀️</button>
+        <div class="progress-pill" id="overall-progress-pill" title="已掌握的知识模块比例">
+          <span class="progress-dot"></span>
+          <span id="overall-progress-text">0%</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="main-body">
+      <!-- 左侧半透明毛玻璃导航栏 -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-label">备考导航</div>
+          <nav class="nav-list" id="nav-global">
+            <button class="nav-item active" data-route="home">
+              <span class="nav-ico">🏠</span>
+              <span class="nav-title">备考总览 &amp; 冲刺计划</span>
+            </button>
+            <button class="nav-item" data-route="essays">
+              <span class="nav-ico">📝</span>
+              <span class="nav-title">600字高频论述母题</span>
+              <span class="nav-badge badge-red" id="nav-essays-badge">16题</span>
+            </button>
+            <button class="nav-item" data-route="cases">
+              <span class="nav-ico">🚀</span>
+              <span class="nav-title">当代科技前沿案例库</span>
+              <span class="nav-badge badge-cyan">8专题</span>
+            </button>
+            <button class="nav-item" data-route="memory">
+              <span class="nav-ico">⚡</span>
+              <span class="nav-title">对比辨析 &amp; 抽背翻翻卡</span>
+              <span class="nav-badge badge-amber">闭卷</span>
+            </button>
+            <button class="nav-item" data-route="notebook">
+              <span class="nav-ico">⭐</span>
+              <span class="nav-title">重点背诵夹</span>
+              <span class="nav-badge" id="notebook-count">0</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sidebar-section sidebar-chapters">
+          <div class="sidebar-label">理论体系精讲（绪论 + 第1–5章）</div>
+          <nav class="nav-list" id="nav-chapters"></nav>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="study-timer-card">
+            <div class="timer-top">
+              <span>⏱️ 闭卷背诵专注计时</span>
+              <span id="timer-display" class="timer-num">00:00:00</span>
+            </div>
+            <div class="timer-actions">
+              <button id="btn-timer-toggle" class="btn-xs btn-primary">开始</button>
+              <button id="btn-timer-reset" class="btn-xs btn-ghost">清零</button>
+            </div>
+            <div class="sound-row">
+              <button id="btn-cosmos-sound" class="btn-xs btn-outline" title="纯离线合成深空星云低频氛围白噪音">🌌 深空氛围音：关</button>
+              <input id="cosmos-sound-vol" class="sound-vol" type="range" min="0.05" max="0.7" step="0.05" value="0.26" title="氛围音音量" />
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 主内容滚动区 -->
+      <main id="content-scroll" class="content-area">
+        <div id="page-root" class="page-container">
+          <!-- 动态渲染 -->
+        </div>
+      </main>
+
+      <!-- 右侧半透明毛玻璃页内目录 -->
+      <aside id="toc-panel" class="toc-panel">
+        <div class="toc-title">本页目录</div>
+        <nav id="toc-list" class="toc-list"></nav>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 数据容器初始化 -->
+  <script>
+    window.MKS_COURSE = {
+      chapters: [],
+      essays: [],
+      cases: [],
+      memory: {},
+      meta: {}
+    };
+  </script>
+
+  <!-- 课程核心数据（零外部依赖，纯本地加载） -->
+  <script src="js/data/meta.js"></script>
+  <script src="js/data/ch00.js"></script>
+  <script src="js/data/ch01.js"></script>
+  <script src="js/data/ch02.js"></script>
+  <script src="js/data/ch03.js"></script>
+  <script src="js/data/ch04.js"></script>
+  <script src="js/data/ch05.js"></script>
+  <script src="js/data/essays.js"></script>
+  <script src="js/data/cases.js"></script>
+  <script src="js/data/memory.js"></script>
+
+  <!-- 星穹光影与核心应用逻辑 -->
+  <script src="js/cosmos.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>

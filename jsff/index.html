@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>计算方法 · 全考点交互式备考课程（西交大马军版）</title>
+  <!-- 100% 离线 KaTeX 样式与脚本 -->
+  <link rel="stylesheet" href="vendor/katex/katex.min.css" />
+  <link rel="stylesheet" href="css/style.css" />
+  <script src="vendor/katex/katex.min.js"></script>
+  <script src="vendor/katex/auto-render.min.js"></script>
+</head>
+<body>
+  <!-- 写实热带雨林底图（日间晨光雨林 / 夜间月夜幽林）+ 实时丁达尔光影层 -->
+  <div id="forest-photo-layer" class="forest-photo-layer" aria-hidden="true"></div>
+  <canvas id="forest-bg-canvas" class="forest-bg-canvas" aria-hidden="true"></canvas>
+
+  <div id="app" class="app-shell">
+    <!-- 顶部栏 -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="btn-toggle-sidebar" class="icon-btn" title="折叠/展开目录" aria-label="切换目录">☰</button>
+        <div class="brand" data-route="home">
+          <span class="brand-badge">🌴 XJTU</span>
+          <div class="brand-text">
+            <h1>计算方法 · 交互式系统精讲课程</h1>
+            <p>全9章渐进推导精讲 + 李乃成《数值分析》补充 + 24套历年真题 + 2套全真模拟</p>
+          </div>
+        </div>
+      </div>
+
+      <div class="topbar-center">
+        <div class="search-box">
+          <span class="search-icon">🔍</span>
+          <input id="global-search" type="text" placeholder="搜索公式、定理编号(如TH3.3.1)、算法或真题..." autocomplete="off" />
+          <kbd class="search-kbd">/</kbd>
+          <div id="search-results" class="search-dropdown hidden"></div>
+        </div>
+      </div>
+
+      <div class="topbar-right">
+        <div class="tier-filter" title="按备考优先级过滤展示内容">
+          <button class="filter-pill active" data-filter="all">全部考点</button>
+          <button class="filter-pill" data-filter="core">🔥 仅看必考</button>
+        </div>
+        <button id="btn-motion" class="icon-btn" title="切换热带雨林动态光影（开/关）">🍃</button>
+        <button id="btn-theme" class="icon-btn" title="切换晨光雨林（日间）/ 月夜萤火雨林（夜间护眼）">🌙</button>
+        <div class="progress-pill" id="overall-progress-pill" title="已掌握知识点与章节进度">
+          <span class="progress-dot"></span>
+          <span id="overall-progress-text">0%</span>
+        </div>
+      </div>
+    </header>
+
+    <div class="main-body">
+      <!-- 左侧导航目录 -->
+      <aside id="sidebar" class="sidebar">
+        <div class="sidebar-section">
+          <div class="sidebar-label">备考导航</div>
+          <nav class="nav-list" id="nav-global">
+            <button class="nav-item active" data-route="home">
+              <span class="nav-ico">🏠</span>
+              <span class="nav-title">学习总览 &amp; 每日计划</span>
+            </button>
+            <button class="nav-item" data-route="exams">
+              <span class="nav-ico">📝</span>
+              <span class="nav-title" id="nav-exams-title">历年真题实战 (24套)</span>
+              <span class="nav-badge badge-red">2000–2026</span>
+            </button>
+            <button class="nav-item" data-route="mocks">
+              <span class="nav-ico">🎯</span>
+              <span class="nav-title" id="nav-mocks-title">全真模拟考卷 (2套)</span>
+              <span class="nav-badge badge-ok">100分</span>
+            </button>
+            <button class="nav-item" data-route="formulas">
+              <span class="nav-ico">🗂️</span>
+              <span class="nav-title">必背公式 &amp; 手算秘籍</span>
+              <span class="nav-badge badge-amber">闭卷</span>
+            </button>
+            <button class="nav-item" data-route="notebook">
+              <span class="nav-ico">⭐</span>
+              <span class="nav-title">错题本 &amp; 收藏夹</span>
+              <span class="nav-badge" id="notebook-count">0</span>
+            </button>
+          </nav>
+        </div>
+
+        <div class="sidebar-section sidebar-chapters">
+          <div class="sidebar-label">课程章节（第1–9章全覆盖）</div>
+          <nav class="nav-list" id="nav-chapters"></nav>
+        </div>
+
+        <div class="sidebar-footer">
+          <div class="study-timer-card">
+            <div class="timer-top">
+              <span>⏱️ 今日 2h 专注计时</span>
+              <span id="timer-display" class="timer-num">00:00:00</span>
+            </div>
+            <div class="timer-actions">
+              <button id="btn-timer-toggle" class="btn-xs btn-primary">开始</button>
+              <button id="btn-timer-reset" class="btn-xs btn-ghost">清零</button>
+            </div>
+            <div class="sound-row">
+              <button id="btn-forest-sound" class="btn-xs btn-outline" title="纯离线合成热带雨林微风与细雨白噪音">🌴 雨林白噪音：关</button>
+              <input id="forest-sound-vol" class="sound-vol" type="range" min="0.05" max="0.7" step="0.05" value="0.28" title="白噪音音量" />
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- 主内容区 -->
+      <main id="content-scroll" class="content-area">
+        <div id="page-root" class="page-container">
+          <!-- 动态渲染 -->
+        </div>
+      </main>
+
+      <!-- 右侧页内锚点目录（桌面宽屏显示） -->
+      <aside id="toc-panel" class="toc-panel">
+        <div class="toc-title">本页目录</div>
+        <div id="toc-list" class="toc-list"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- 课程核心数据容器初始化 -->
+  <script>
+    window.JSFF_COURSE = {
+      meta: null,
+      chapters: {},
+      exams: []
+    };
+  </script>
+
+  <!-- 数据模块（按章独立管理，支持双击 file:// 零报错加载） -->
+  <script src="js/data/meta.js"></script>
+  <script src="js/data/ch01.js"></script>
+  <script src="js/data/ch02.js"></script>
+  <script src="js/data/ch03.js"></script>
+  <script src="js/data/ch04.js"></script>
+  <script src="js/data/ch05.js"></script>
+  <script src="js/data/ch06.js"></script>
+  <script src="js/data/ch07.js"></script>
+  <script src="js/data/ch08.js"></script>
+  <script src="js/data/ch09.js"></script>
+  <script src="js/data/exams_2000_2005.js"></script>
+  <script src="js/data/exams_2006_2011.js"></script>
+  <script src="js/data/exams_2013_2019.js"></script>
+  <script src="js/data/exams_2020_2026.js"></script>
+  <script src="js/data/exams_mock.js"></script>
+  <script src="js/data/exams.js"></script>
+
+  <!-- 森林氛围背景与离线白噪音 + 交互动画引擎 & 主应用逻辑 -->
+  <script src="js/forest.js"></script>
+  <script src="js/demos.js"></script>
+  <script src="js/app.js"></script>
+</body>
+</html>
