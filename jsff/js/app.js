@@ -187,6 +187,11 @@
       nbEl.className = 'nav-badge ' + (nbCount > 0 ? 'badge-red' : '');
     }
 
+    // 同步划重点 & 摘抄本计数徽章
+    if (window.JSFF_ANNOTATOR && typeof window.JSFF_ANNOTATOR.syncBadges === 'function') {
+      window.JSFF_ANNOTATOR.syncBadges();
+    }
+
     // 真题与模拟卷数量动态更新
     const examTitleEl = document.getElementById('nav-exams-title');
     const mockTitleEl = document.getElementById('nav-mocks-title');
@@ -252,6 +257,49 @@
     }
   }
 
+  function getContext() {
+    if (state.route === 'exams' || state.route === 'mocks') {
+      const exams = window.JSFF_COURSE.exams || [];
+      const idx = Math.min(Math.max(state.examIdx || 0, 0), Math.max(exams.length - 1, 0));
+      const ex = exams[idx];
+      const key = ex ? `exam-${ex.id || ex.yearBadge || ex.year || idx}` : `exam-${idx}`;
+      return {
+        route: state.route,
+        pageKey: key,
+        pageTitle: ex ? ex.title : '历年真题',
+        examIdx: idx
+      };
+    }
+    if (state.route && state.route.startsWith('ch-')) {
+      const chId = parseInt(state.route.replace('ch-', ''), 10);
+      const ch = (window.JSFF_COURSE.chapters || {})[chId];
+      return {
+        route: state.route,
+        pageKey: state.route,
+        pageTitle: ch ? `第${ch.id}章 ${ch.title}` : state.route,
+        examIdx: null
+      };
+    }
+    const map = {
+      home: '学习总览',
+      formulas: '必背公式与手算秘籍',
+      notebook: '错题本与收藏夹',
+      notes: '重点摘抄本'
+    };
+    return {
+      route: state.route || 'home',
+      pageKey: state.route || 'home',
+      pageTitle: map[state.route] || '计算方法课程',
+      examIdx: null
+    };
+  }
+
+  function restorePageAnnotations(root) {
+    if (window.JSFF_ANNOTATOR && typeof window.JSFF_ANNOTATOR.restoreHighlights === 'function' && state.route !== 'notes') {
+      window.JSFF_ANNOTATOR.restoreHighlights(root);
+    }
+  }
+
   function renderPage() {
     const root = document.getElementById('page-root');
     const tocList = document.getElementById('toc-list');
@@ -263,6 +311,11 @@
       renderExams(root, tocList);
     } else if (state.route === 'formulas') {
       renderFormulas(root, tocList);
+    } else if (state.route === 'notes') {
+      if (window.JSFF_ANNOTATOR && typeof window.JSFF_ANNOTATOR.renderNotesPage === 'function') {
+        window.JSFF_ANNOTATOR.renderNotesPage(root, tocList);
+      }
+      return;
     } else if (state.route === 'notebook') {
       renderNotebook(root, tocList);
     } else if (state.route.startsWith('ch-')) {
@@ -276,6 +329,7 @@
     if (window.JSFF_DEMOS && typeof window.JSFF_DEMOS.mountAll === 'function') {
       window.JSFF_DEMOS.mountAll(root);
     }
+    restorePageAnnotations(root);
   }
 
   // ==================== 1. 首页：总览 + 打卡计划 ====================
@@ -405,6 +459,7 @@
         saveState();
         renderHome(root, tocList);
         renderMath(root);
+        restorePageAnnotations(root);
       });
     });
     root.querySelectorAll('.plan-checkbox').forEach(cb => {
@@ -614,6 +669,7 @@
         renderChapter(root, tocList, chId);
         renderMath(root);
         if (window.JSFF_DEMOS) window.JSFF_DEMOS.mountAll(root);
+        restorePageAnnotations(root);
       });
     }
 
@@ -871,6 +927,7 @@
         updateChrome();
         renderExams(root, tocList);
         renderMath(root);
+        restorePageAnnotations(root);
       });
     });
 
@@ -881,6 +938,7 @@
         saveState();
         renderExams(root, tocList);
         renderMath(root);
+        restorePageAnnotations(root);
       });
     }
 
@@ -892,6 +950,7 @@
         saveState();
         renderExams(root, tocList);
         renderMath(root);
+        restorePageAnnotations(root);
         const scrollBox = document.getElementById('content-scroll');
         if (scrollBox && btn.dataset.jumpExam !== undefined) scrollBox.scrollTop = 0;
       });
@@ -1354,11 +1413,11 @@
     renderPage();
   }
 
+  window.JSFF_APP = { navigate, renderMath, getContext };
+
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', boot);
   } else {
     boot();
   }
-
-  window.JSFF_APP = { navigate, renderMath };
 })();
