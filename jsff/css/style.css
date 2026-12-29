@@ -1788,26 +1788,46 @@ details.fold-box.ref-box > summary { color: var(--ref); }
   filter: grayscale(0.5);
 }
 
-/* 原文 5 色水彩荧光笔效果（手绘渐变涂抹质感，完美兼容行内与块级 KaTeX） */
+/* 原文 5 色水彩荧光笔效果（整行等高连续笔迹，无缝兼容行内与块级 KaTeX） */
 mark.user-hl {
+  display: inline;
   color: inherit;
-  border-radius: 5px;
-  padding: 1px 3px;
-  margin: 0 -1px;
+  font-size: inherit;
+  line-height: inherit;
+  vertical-align: baseline;
+  border-radius: 0;
+  padding: 2px 0;
+  margin: 0;
   cursor: pointer;
   position: relative;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
-  transition: background 0.22s ease, box-shadow 0.22s ease, filter 0.18s ease;
+  transition: background 0.22s ease, filter 0.18s ease;
 }
 
-mark.user-hl.hl-katex {
-  display: inline-block;
-  padding: 2px 5px;
-  margin: 0 1px;
-  vertical-align: baseline;
+mark.user-hl[data-hl-edge="both"] {
+  border-radius: 4px;
+  padding-left: 3px;
+  padding-right: 3px;
+}
+mark.user-hl[data-hl-edge="start"] {
+  border-radius: 4px 0 0 4px;
+  padding-left: 3px;
+}
+mark.user-hl[data-hl-edge="end"] {
+  border-radius: 0 4px 4px 0;
+  padding-right: 3px;
 }
 
+/* 行内 KaTeX 保持纯 inline，与同行中文保持像素级一致的高亮高度 */
+mark.user-hl.hl-katex:not(.hl-block) {
+  display: inline;
+  padding-top: 2px;
+  padding-bottom: 2px;
+  margin: 0;
+}
+
+/* 独立块级公式（$$...$$）使用整行圆角底色 */
 mark.user-hl.hl-block {
   display: block;
   padding: 6px 12px;
@@ -1860,11 +1880,10 @@ mark.user-hl.hl-violet {
 }
 
 mark.user-hl:hover {
-  filter: brightness(0.96) saturate(1.15);
-  box-shadow: 0 2px 10px rgba(15, 70, 44, 0.14);
+  filter: brightness(0.95) saturate(1.18);
 }
 [data-theme="dark"] mark.user-hl:hover {
-  filter: brightness(1.16) saturate(1.15);
+  filter: brightness(1.18) saturate(1.15);
 }
 
 /* 批注/摘抄角标星点（纯 CSS 伪元素，零污染 DOM 文本流） */

@@ -470,8 +470,23 @@
       }
     }
 
-    syncHighlightMarkBadge(hl.id, createdMarks);
-    return createdMarks;
+    // 合并同一父节点下紧邻的非块级同 ID 高亮标签，消除行内文字与公式之间的分段割裂感
+    const mergedMarks = [];
+    for (let i = 0; i < createdMarks.length; i++) {
+      const cur = createdMarks[i];
+      const prev = mergedMarks[mergedMarks.length - 1];
+      if (prev && !prev.classList.contains('hl-block') && !cur.classList.contains('hl-block') &&
+          prev.parentNode && prev.parentNode === cur.parentNode && prev.nextSibling === cur) {
+        while (cur.firstChild) prev.appendChild(cur.firstChild);
+        cur.remove();
+        if (cur.classList.contains('hl-katex')) prev.classList.add('hl-katex');
+      } else {
+        mergedMarks.push(cur);
+      }
+    }
+
+    syncHighlightMarkBadge(hl.id, mergedMarks);
+    return mergedMarks;
   }
 
   function syncHighlightMarkBadge(hlId, marksOpt) {
@@ -479,12 +494,22 @@
     const marks = marksOpt || Array.from(document.querySelectorAll(`mark.user-hl[data-hl-id="${hlId}"]`));
     if (!marks.length) return;
     const hasMeta = !!(hl && (hl.note || hl.excerptId));
+    const inlineMarks = marks.filter(m => !m.classList.contains('hl-block'));
     marks.forEach((m, idx) => {
       if (hl) {
         m.className = `user-hl hl-${hl.color || 'amber'}` +
           (m.classList.contains('hl-katex') ? ' hl-katex' : '') +
           (m.classList.contains('hl-block') ? ' hl-block' : '');
         m.title = hl.note ? `批注：${hl.note}` : (hl.excerptId ? '已收入摘抄本 · 点击管理' : '点击换色、批注或摘抄');
+      }
+      if (m.classList.contains('hl-block')) {
+        delete m.dataset.hlEdge;
+      } else {
+        const ii = inlineMarks.indexOf(m);
+        if (inlineMarks.length <= 1) m.dataset.hlEdge = 'both';
+        else if (ii === 0) m.dataset.hlEdge = 'start';
+        else if (ii === inlineMarks.length - 1) m.dataset.hlEdge = 'end';
+        else m.dataset.hlEdge = 'mid';
       }
       if (hasMeta && idx === marks.length - 1) {
         m.dataset.hasMeta = hl.excerptId ? 'excerpt' : 'note';
