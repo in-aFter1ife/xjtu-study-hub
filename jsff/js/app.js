@@ -10,6 +10,7 @@
 
   const defaultState = {
     theme: 'light',
+    layoutMode: 'auto', // 'auto' | 'mobile' | 'desktop'（一键切换手机阅读排版）
     motion: true,  // 森林动态背景（飘落叶影/夜间萤火虫）
     filter: 'all', // 'all' | 'core'
     route: 'home', // 'home' | 'ch-1'..'ch-9' | 'exams' | 'formulas' | 'notebook'
@@ -147,8 +148,55 @@
     });
   }
 
+  function isMobileReaderActive() {
+    if (state.layoutMode === 'mobile') return true;
+    if (state.layoutMode === 'desktop') return false;
+    return window.innerWidth <= 768;
+  }
+
+  function closeMobileOverlays() {
+    const sb = document.getElementById('sidebar');
+    const toc = document.getElementById('toc-panel');
+    const bd = document.getElementById('mobile-backdrop');
+    if (sb) sb.classList.remove('open-mobile');
+    if (toc) toc.classList.remove('open-sheet');
+    if (bd) bd.classList.add('hidden');
+  }
+
+  function syncMobileBackdrop() {
+    const sb = document.getElementById('sidebar');
+    const toc = document.getElementById('toc-panel');
+    const bd = document.getElementById('mobile-backdrop');
+    if (!bd) return;
+    const anyOpen = (sb && sb.classList.contains('open-mobile')) || (toc && toc.classList.contains('open-sheet'));
+    bd.classList.toggle('hidden', !anyOpen);
+  }
+
   // 更新侧边栏与顶部进度
   function updateChrome() {
+    // 手机阅读排版模式同步
+    const mobileOn = isMobileReaderActive();
+    document.body.classList.toggle('mobile-reader-mode', mobileOn);
+    document.documentElement.setAttribute('data-layout', mobileOn ? 'mobile' : 'desktop');
+    const layoutBtn = document.getElementById('btn-layout-mode');
+    if (layoutBtn) {
+      layoutBtn.classList.toggle('active', mobileOn);
+      layoutBtn.innerHTML = mobileOn
+        ? '<span class="lt-ico">🖥️</span><span class="lt-text">桌面版</span>'
+        : '<span class="lt-ico">📱</span><span class="lt-text">手机版</span>';
+      layoutBtn.title = mobileOn
+        ? '当前为手机阅读专注排版（点击切回完整桌面三栏版）'
+        : '一键切换适合手机阅读的单栏专注排版';
+    }
+    if (!mobileOn) closeMobileOverlays();
+
+    // 底部手机快捷栏激活态同步
+    document.querySelectorAll('#mobile-dock .dock-btn[data-dock-route]').forEach(btn => {
+      const r = btn.dataset.dockRoute;
+      const active = state.route === r || (r === 'exams' && state.route === 'mocks');
+      btn.classList.toggle('active', active);
+    });
+
     // 主题（晨雾森林 / 萤火夜林）与森林动态背景同步
     document.documentElement.setAttribute('data-theme', state.theme);
     const themeBtn = document.getElementById('btn-theme');
@@ -253,7 +301,8 @@
         }
       }, 60);
     } else if (scrollBox) {
-      scrollBox.scrollTop = 0;
+      scrollBox.scrollTo({ top: 0, behavior: 'auto' });
+      requestAnimationFrame(() => { scrollBox.scrollTop = 0; });
     }
   }
 
@@ -1359,16 +1408,89 @@
       const btn = e.target.closest('.nav-item[data-route]');
       if (btn) {
         navigate(btn.dataset.route);
-        document.getElementById('sidebar').classList.remove('open-mobile');
+        closeMobileOverlays();
       }
     });
 
-    document.querySelector('.brand').addEventListener('click', () => navigate('home'));
+    document.querySelector('.brand').addEventListener('click', () => {
+      navigate('home');
+      closeMobileOverlays();
+    });
 
     document.getElementById('btn-toggle-sidebar').addEventListener('click', () => {
       const sb = document.getElementById('sidebar');
-      if (window.innerWidth <= 920) sb.classList.toggle('open-mobile');
-      else sb.classList.toggle('collapsed');
+      const toc = document.getElementById('toc-panel');
+      if (isMobileReaderActive() || window.innerWidth <= 920) {
+        if (toc) toc.classList.remove('open-sheet');
+        sb.classList.toggle('open-mobile');
+        syncMobileBackdrop();
+      } else {
+        sb.classList.toggle('collapsed');
+      }
+    });
+
+    // 一键切换手机阅读排版 / 桌面完整排版
+    const layoutBtn = document.getElementById('btn-layout-mode');
+    if (layoutBtn) {
+      layoutBtn.addEventListener('click', () => {
+        const nextMobile = !isMobileReaderActive();
+        state.layoutMode = nextMobile ? 'mobile' : 'desktop';
+        saveState();
+        updateChrome();
+        if (window.JSFF_DEMOS && typeof window.JSFF_DEMOS.mountAll === 'function') {
+          setTimeout(() => window.JSFF_DEMOS.mountAll(document.getElementById('page-root')), 60);
+        }
+      });
+    }
+
+    // 手机阅读模式：底部快捷 Dock、本页目录上拉面板与遮罩联动
+    const backdrop = document.getElementById('mobile-backdrop');
+    if (backdrop) {
+      backdrop.addEventListener('click', closeMobileOverlays);
+    }
+
+    const closeTocBtn = document.getElementById('btn-close-toc-sheet');
+    if (closeTocBtn) {
+      closeTocBtn.addEventListener('click', closeMobileOverlays);
+    }
+
+    const tocPanel = document.getElementById('toc-panel');
+    if (tocPanel) {
+      tocPanel.addEventListener('click', e => {
+        if (e.target.closest('.toc-link, .toc-hl-item') && tocPanel.classList.contains('open-sheet')) {
+          closeMobileOverlays();
+        }
+      });
+    }
+
+    const mobileDock = document.getElementById('mobile-dock');
+    if (mobileDock) {
+      mobileDock.addEventListener('click', e => {
+        const btn = e.target.closest('.dock-btn');
+        if (!btn) return;
+        const route = btn.dataset.dockRoute;
+        const act = btn.dataset.dockAct;
+        if (route) {
+          closeMobileOverlays();
+          navigate(route);
+        } else if (act === 'menu') {
+          const sb = document.getElementById('sidebar');
+          const toc = document.getElementById('toc-panel');
+          if (toc) toc.classList.remove('open-sheet');
+          if (sb) sb.classList.toggle('open-mobile');
+          syncMobileBackdrop();
+        } else if (act === 'toc') {
+          const sb = document.getElementById('sidebar');
+          const toc = document.getElementById('toc-panel');
+          if (sb) sb.classList.remove('open-mobile');
+          if (toc) toc.classList.toggle('open-sheet');
+          syncMobileBackdrop();
+        }
+      });
+    }
+
+    window.addEventListener('resize', () => {
+      if (state.layoutMode === 'auto') updateChrome();
     });
 
     document.getElementById('btn-theme').addEventListener('click', () => {

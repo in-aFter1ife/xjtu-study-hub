@@ -44,6 +44,10 @@
           <button class="filter-pill active" data-filter="all">全部考点</button>
           <button class="filter-pill" data-filter="core">🔥 仅看必考</button>
         </div>
+        <button id="btn-layout-mode" class="layout-toggle-btn" title="一键切换适合手机阅读的单栏专注排版" aria-label="切换手机阅读排版">
+          <span class="lt-ico">📱</span>
+          <span class="lt-text">手机版</span>
+        </button>
         <button id="btn-toggle-hl-vis" class="icon-btn" title="原文高亮显示：已开启（点击隐藏荧光标记，适合自测）">🖍️</button>
         <button id="btn-motion" class="icon-btn" title="切换热带雨林动态光影（开/关）">🍃</button>
         <button id="btn-theme" class="icon-btn" title="切换晨光雨林（日间）/ 月夜萤火雨林（夜间护眼）">🌙</button>
@@ -122,12 +126,42 @@
         </div>
       </main>
 
-      <!-- 右侧页内锚点目录（桌面宽屏显示） -->
+      <!-- 右侧页内锚点目录（桌面宽屏显示；手机阅读模式下化为上拉面板） -->
       <aside id="toc-panel" class="toc-panel">
-        <div class="toc-title">本页目录</div>
+        <div class="toc-panel-head">
+          <div class="toc-title">本页目录</div>
+          <button type="button" id="btn-close-toc-sheet" class="toc-sheet-close" aria-label="关闭本页目录">✕</button>
+        </div>
         <div id="toc-list" class="toc-list"></div>
       </aside>
     </div>
+
+    <!-- 手机阅读模式抽屉遮罩 -->
+    <div id="mobile-backdrop" class="mobile-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- 手机阅读模式底部毛玻璃快捷导航栏 -->
+    <nav id="mobile-dock" class="mobile-dock" aria-label="手机阅读快捷导航">
+      <button type="button" class="dock-btn" data-dock-act="menu">
+        <span class="dock-ico">☰</span>
+        <span class="dock-lbl">目录</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="home">
+        <span class="dock-ico">🏠</span>
+        <span class="dock-lbl">总览</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="exams">
+        <span class="dock-ico">📝</span>
+        <span class="dock-lbl">真题</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="notes">
+        <span class="dock-ico">✍️</span>
+        <span class="dock-lbl">摘抄</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-act="toc">
+        <span class="dock-ico">📑</span>
+        <span class="dock-lbl">本页</span>
+      </button>
+    </nav>
   </div>
 
   <!-- 课程核心数据容器初始化 -->
