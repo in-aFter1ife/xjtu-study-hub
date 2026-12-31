@@ -2,9 +2,9 @@
 <html lang="zh-CN" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="robots" content="noindex, nofollow" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>马克思主义与当代科技 · 闭卷论述精讲与冲刺复习系统</title>
+  <meta name="robots" content="noindex, nofollow" />
+  <title>马克思主义与当代科技 · 考前极速背诵提纲与公式化答题宝典</title>
   <link rel="stylesheet" href="css/style.css" />
 </head>
 <body>
@@ -16,12 +16,12 @@
     <!-- 顶部半透明毛玻璃导航栏 -->
     <header class="topbar">
       <div class="topbar-left">
-        <button id="btn-sidebar-toggle" class="icon-btn" title="折叠/展开左侧导航">☰</button>
+        <button id="btn-sidebar-toggle" class="icon-btn" title="折叠/展开左侧导航" aria-label="切换目录">☰</button>
         <div class="brand" id="brand-home">
           <div class="brand-badge">🌌 XJTU</div>
           <div class="brand-text">
-            <h1>马克思主义与当代科技 · 系统精讲课程</h1>
-            <p>原《自然辩证法》8份核心资料全整合 + 当代科技前沿案例 + 600字闭卷论述特训</p>
+            <h1>马克思主义与当代科技 · 考前速通背诵版</h1>
+            <p>1月4日闭卷3道论述题 · 老师最新PPT核心提纲 + 四段公式化答题模板 + 28张速背闪卡</p>
           </div>
         </div>
       </div>
@@ -29,21 +29,21 @@
       <div class="topbar-center">
         <div class="search-box">
           <span class="search-icon">🔍</span>
-          <input id="global-search" type="text" placeholder="搜索理论概念、流派(如库恩/默顿/异化)、母题或科技案例..." autocomplete="off" />
+          <input id="global-search" type="text" placeholder="搜考点、口诀、五大原则、自立自强或案例..." autocomplete="off" />
           <span class="search-kbd">/</span>
         </div>
         <div id="search-dropdown" class="search-dropdown hidden"></div>
       </div>
 
       <div class="topbar-right">
-        <div class="tier-filter" title="按考点重要程度筛选展示">
-          <button class="filter-pill active" data-tier="all">全部考点</button>
-          <button class="filter-pill" data-tier="core">🔥 仅看必考</button>
-        </div>
-        <button id="btn-cloze-global" class="cloze-toggle-btn" title="一键隐藏/显示所有核心得分关键词，进行闭卷抽背">🧠 关键词抽背：关</button>
+        <button id="btn-cloze-global" class="cloze-toggle-btn" title="一键隐藏/显示所有采分关键词，随时闭卷抽背">🧠 挖空抽背：关</button>
+        <button id="btn-layout-mode" class="layout-toggle-btn" title="一键切换适合手机单手刷背的精简排版" aria-label="切换手机阅读排版">
+          <span class="lt-ico">📱</span>
+          <span class="lt-text">手机版</span>
+        </button>
         <button id="btn-motion" class="icon-btn" title="星穹动态光影：已开启（点击关闭）">✨</button>
         <button id="btn-theme" class="icon-btn" title="切换到晨曦天穹（日间浅色模式）">☀️</button>
-        <div class="progress-pill" id="overall-progress-pill" title="已掌握的知识模块比例">
+        <div class="progress-pill" id="overall-progress-pill" title="已背熟模块与闪卡总进度">
           <span class="progress-dot"></span>
           <span id="overall-progress-text">0%</span>
         </div>
@@ -54,44 +54,44 @@
       <!-- 左侧半透明毛玻璃导航栏 -->
       <aside id="sidebar" class="sidebar">
         <div class="sidebar-section">
-          <div class="sidebar-label">备考导航</div>
+          <div class="sidebar-label">考前速通导航</div>
           <nav class="nav-list" id="nav-global">
             <button class="nav-item active" data-route="home">
-              <span class="nav-ico">🏠</span>
-              <span class="nav-title">备考总览 &amp; 冲刺计划</span>
+              <span class="nav-ico">🚀</span>
+              <span class="nav-title">4天速通总览 &amp; 得分公式</span>
             </button>
-            <button class="nav-item" data-route="essays">
-              <span class="nav-ico">📝</span>
-              <span class="nav-title">600字高频论述母题</span>
-              <span class="nav-badge badge-red" id="nav-essays-badge">16题</span>
+            <button class="nav-item" data-route="formulas">
+              <span class="nav-ico">⚡</span>
+              <span class="nav-title">公式化答题模板</span>
+              <span class="nav-badge badge-red">10题</span>
             </button>
             <button class="nav-item" data-route="cases">
-              <span class="nav-ico">🚀</span>
-              <span class="nav-title">当代科技前沿案例库</span>
-              <span class="nav-badge badge-cyan">8专题</span>
+              <span class="nav-ico">📦</span>
+              <span class="nav-title">PPT 三行万能案例卡</span>
+              <span class="nav-badge badge-cyan">12张</span>
             </button>
-            <button class="nav-item" data-route="memory">
-              <span class="nav-ico">⚡</span>
-              <span class="nav-title">对比辨析 &amp; 抽背翻翻卡</span>
-              <span class="nav-badge badge-amber">闭卷</span>
+            <button class="nav-item" data-route="flashcards">
+              <span class="nav-ico">🃏</span>
+              <span class="nav-title">速记闪卡 &amp; 对比表</span>
+              <span class="nav-badge badge-amber">28卡</span>
             </button>
             <button class="nav-item" data-route="notebook">
               <span class="nav-ico">⭐</span>
-              <span class="nav-title">重点背诵夹</span>
+              <span class="nav-title">我的重点背诵夹</span>
               <span class="nav-badge" id="notebook-count">0</span>
             </button>
           </nav>
         </div>
 
         <div class="sidebar-section sidebar-chapters">
-          <div class="sidebar-label">理论体系精讲（绪论 + 第1–5章）</div>
-          <nav class="nav-list" id="nav-chapters"></nav>
+          <div class="sidebar-label">四大必考背诵提纲（重中之重）</div>
+          <nav class="nav-list" id="nav-outlines"></nav>
         </div>
 
         <div class="sidebar-footer">
           <div class="study-timer-card">
             <div class="timer-top">
-              <span>⏱️ 闭卷背诵专注计时</span>
+              <span>⏱️ 冲刺背诵计时</span>
               <span id="timer-display" class="timer-num">00:00:00</span>
             </div>
             <div class="timer-actions">
@@ -99,8 +99,8 @@
               <button id="btn-timer-reset" class="btn-xs btn-ghost">清零</button>
             </div>
             <div class="sound-row">
-              <button id="btn-cosmos-sound" class="btn-xs btn-outline" title="纯离线合成深空星云低频氛围白噪音">🌌 深空氛围音：关</button>
-              <input id="cosmos-sound-vol" class="sound-vol" type="range" min="0.05" max="0.7" step="0.05" value="0.26" title="氛围音音量" />
+              <button id="btn-cosmos-sound" class="btn-xs btn-outline" title="纯离线合成深空星云低频氛围白噪音">🌌 深空白噪音：关</button>
+              <input id="cosmos-sound-vol" class="sound-vol" type="range" min="0.05" max="0.7" step="0.05" value="0.26" title="音量" />
             </div>
           </div>
         </div>
@@ -113,38 +113,63 @@
         </div>
       </main>
 
-      <!-- 右侧半透明毛玻璃页内目录 -->
+      <!-- 右侧半透明毛玻璃页内目录（手机模式下化为底部上拉面板） -->
       <aside id="toc-panel" class="toc-panel">
-        <div class="toc-title">本页目录</div>
+        <div class="toc-panel-head">
+          <div class="toc-title">本页速查目录</div>
+          <button type="button" id="btn-close-toc-sheet" class="toc-sheet-close" aria-label="关闭目录">✕</button>
+        </div>
         <nav id="toc-list" class="toc-list"></nav>
       </aside>
     </div>
+
+    <!-- 手机阅读模式抽屉遮罩 -->
+    <div id="mobile-backdrop" class="mobile-backdrop hidden" aria-hidden="true"></div>
+
+    <!-- 手机阅读模式底部毛玻璃快捷导航栏 -->
+    <nav id="mobile-dock" class="mobile-dock" aria-label="手机刷背快捷导航">
+      <button type="button" class="dock-btn" data-dock-act="menu">
+        <span class="dock-ico">☰</span>
+        <span class="dock-lbl">目录</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="home">
+        <span class="dock-ico">🚀</span>
+        <span class="dock-lbl">总览</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="outline-t2">
+        <span class="dock-ico">📋</span>
+        <span class="dock-lbl">提纲</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="formulas">
+        <span class="dock-ico">⚡</span>
+        <span class="dock-lbl">模板</span>
+      </button>
+      <button type="button" class="dock-btn" data-dock-route="flashcards">
+        <span class="dock-ico">🃏</span>
+        <span class="dock-lbl">闪卡</span>
+      </button>
+    </nav>
   </div>
 
-  <!-- 数据容器初始化 -->
+  <!-- 考前极速背诵数据容器 -->
   <script>
-    window.MKS_COURSE = {
-      chapters: [],
+    window.MKS_SPRINT = {
+      outlines: [],
+      universalFormula: null,
       essays: [],
+      plan: [],
       cases: [],
-      memory: {},
-      meta: {}
+      flashcards: [],
+      tables: []
     };
   </script>
 
-  <!-- 课程核心数据（零外部依赖，纯本地加载） -->
-  <script src="js/data/meta.js"></script>
-  <script src="js/data/ch00.js"></script>
-  <script src="js/data/ch01.js"></script>
-  <script src="js/data/ch02.js"></script>
-  <script src="js/data/ch03.js"></script>
-  <script src="js/data/ch04.js"></script>
-  <script src="js/data/ch05.js"></script>
-  <script src="js/data/essays.js"></script>
-  <script src="js/data/cases.js"></script>
-  <script src="js/data/memory.js"></script>
+  <!-- 紧扣老师最新PPT核心提纲与公式化答题模板（100% 离线加载） -->
+  <script src="js/data/sprint_outlines.js"></script>
+  <script src="js/data/sprint_formulas.js"></script>
+  <script src="js/data/sprint_toolkit.js"></script>
 
-  <!-- 星穹光影与核心应用逻辑 -->
+  <!-- 星穹光影与冲刺应用逻辑 -->
   <script src="js/cosmos.js"></script>
   <script src="js/app.js"></script>
 </body>

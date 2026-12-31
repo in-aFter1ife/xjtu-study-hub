@@ -1,744 +1,686 @@
 /* ============================================================
-   马克思主义与当代科技 · 核心交互控制引擎 (js/app.js)
-   纯离线 SPA：6章理论精讲 + 12道600字论述母题(含挖空抽背与字数演练)
-   + 8大当代科技前沿案例 + 对比辨析与互动翻翻卡 + 全局搜索 + 重点背诵夹
+   马克思主义与当代科技 · 考前极速背诵与公式化答题引擎 (app.js)
+   特性：
+   1. 聚焦老师 12.24 & 12.28 划定重中之重（4 大提纲 + 10 道公式化直接默写模板）
+   2. 全局一键「🧠 挖空抽背模式」（支持单点翻开核对）
+   3. 12 张 PPT 原版三行万能案例卡 + 28 张手机刷背闪卡 + 4 张高频对比表
+   4. 一键「📱 手机版 / 🖥️ 桌面版」切换 + 底部毛玻璃 Dock + 600字考场练笔盒
    ============================================================ */
+
 (function () {
-  const STORAGE_KEY = 'mks_tech_course_state_v1';
+  'use strict';
+
+  const STORAGE_KEY = 'mks_xjtu_sprint_v2';
 
   const defaultState = {
-    theme: 'dark',           // 默认深空星穹模式
+    theme: 'dark',
+    layoutMode: 'auto', // 'auto' | 'mobile' | 'desktop'
     motion: true,
-    tierFilter: 'all',
-    clozeMode: false,
-    planMode: 'sprint7',
-    completedSections: {},
-    completedDays: {},
-    masteredCards: {},
-    notebook: {},            // { id: { id, title, source, route, excerpt } }
-    drafts: {},              // { essayId: "..." }
-    timerSeconds: 0,
-    lastRoute: 'home'
+    clozeGlobal: false,
+    route: 'home',      // 'home' | 'outline-t1'..'outline-t4' | 'formulas' | 'cases' | 'flashcards' | 'notebook'
+    formulaFilter: 'core', // 'core' | 'all' | '中国化科技观' | '科技社会影响' | '科技伦理治理'
+    caseFilter: 'all',
+    cardCat: 'all',
+    cardOnlyUnmastered: false,
+    cardIdx: 0,
+    doneBlocks: {},     // { blockId: true }
+    doneDays: {},       // { dayId: true }
+    masteredCards: {},  // { cardId: true }
+    notebook: {},       // { id: { id, kind, title, sub, body, jumpRoute, jumpAnchor } }
+    drafts: {},         // { essayId: text }
+    timerSeconds: 0
   };
 
   let state = loadState();
-  let currentRoute = 'home';
   let timerInterval = null;
-  let timerRunning = false;
-  let activeEssayCat = 'all';
-  let activeCaseTag = 'all';
-  let flashState = { filter: 'all', idx: 0, flipped: false, list: [] };
+  let searchIndex = [];
 
   function loadState() {
     try {
       const raw = localStorage.getItem(STORAGE_KEY);
-      if (!raw) return Object.assign({}, defaultState);
-      return Object.assign({}, defaultState, JSON.parse(raw));
+      if (!raw) return JSON.parse(JSON.stringify(defaultState));
+      return Object.assign(JSON.parse(JSON.stringify(defaultState)), JSON.parse(raw));
     } catch (e) {
-      return Object.assign({}, defaultState);
+      return JSON.parse(JSON.stringify(defaultState));
     }
   }
 
   function saveState() {
-    try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); } catch (e) {}
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch (e) {}
   }
 
-  function escapeHTML(s) {
-    return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  function escapeHtml(s) {
+    return String(s || '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
   }
-  function escapeAttr(s) {
-    return escapeHTML(s).replace(/"/g, '&quot;').replace(/'/g, '&#39;');
-  }
+
   function stripTags(html) {
     return String(html || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
   }
-  function countChars(str) {
-    return String(str || '').replace(/\s+/g, '').length;
+
+  function isMobileReaderActive() {
+    if (state.layoutMode === 'mobile') return true;
+    if (state.layoutMode === 'desktop') return false;
+    return window.innerWidth <= 768;
   }
 
-  function getChapters() {
-    return (window.MKS_COURSE.chapters || []).slice().sort((a, b) => a.id - b.id);
+  function closeMobileOverlays() {
+    const sb = document.getElementById('sidebar');
+    const toc = document.getElementById('toc-panel');
+    const bd = document.getElementById('mobile-backdrop');
+    if (sb) sb.classList.remove('open-mobile');
+    if (toc) toc.classList.remove('open-sheet');
+    if (bd) bd.classList.add('hidden');
+  }
+
+  function syncMobileBackdrop() {
+    const sb = document.getElementById('sidebar');
+    const toc = document.getElementById('toc-panel');
+    const bd = document.getElementById('mobile-backdrop');
+    if (!bd) return;
+    const anyOpen = (sb && sb.classList.contains('open-mobile')) || (toc && toc.classList.contains('open-sheet'));
+    bd.classList.toggle('hidden', !anyOpen);
+  }
+
+  function getOutlineProgress(outline) {
+    const blocks = outline.blocks || [];
+    const done = blocks.filter(b => state.doneBlocks[b.id]).length;
+    return { done, total: blocks.length, pct: blocks.length ? Math.round((done / blocks.length) * 100) : 0 };
   }
 
   function getOverallProgress() {
-    const chs = getChapters();
-    let total = 0, done = 0;
-    chs.forEach(c => {
-      (c.sections || []).forEach(s => {
-        total++;
-        if (state.completedSections[s.id]) done++;
+    const outlines = window.MKS_SPRINT.outlines || [];
+    const cards = window.MKS_SPRINT.flashcards || [];
+    let totalBlocks = 0, doneBlocks = 0;
+    outlines.forEach(o => {
+      const p = getOutlineProgress(o);
+      totalBlocks += p.total;
+      doneBlocks += p.done;
+    });
+    const doneCards = cards.filter(c => state.masteredCards[c.id]).length;
+    const total = totalBlocks + cards.length;
+    const done = doneBlocks + doneCards;
+    return {
+      done, total,
+      pct: total ? Math.round((done / total) * 100) : 0,
+      doneBlocks, totalBlocks,
+      doneCards, totalCards: cards.length
+    };
+  }
+
+  function buildSearchIndex() {
+    searchIndex = [];
+    (window.MKS_SPRINT.outlines || []).forEach(o => {
+      searchIndex.push({
+        title: o.title,
+        sub: stripTags(o.mnemonicTitle + ' ' + o.subtitle).slice(0, 95),
+        tag: '📋 提纲',
+        route: `outline-${o.id}`,
+        anchor: '',
+        hay: stripTags(o.title + ' ' + o.mnemonicTitle + ' ' + o.mnemonicBody).toLowerCase()
+      });
+      (o.blocks || []).forEach(b => {
+        const plain = stripTags((b.points || []).join(' '));
+        searchIndex.push({
+          title: b.title,
+          sub: plain.slice(0, 95),
+          tag: '🔥 要点',
+          route: `outline-${o.id}`,
+          anchor: b.id,
+          hay: (b.title + ' ' + plain).toLowerCase()
+        });
       });
     });
-    const pct = total ? Math.round((done / total) * 100) : 0;
-    return { total, done, pct };
-  }
 
-  function tierBadgeHTML(tier) {
-    if (tier === 'core') return '<span class="tier-tag tier-core">🔥 闭卷高频必考</span>';
-    if (tier === 'frontier') return '<span class="tier-tag tier-cyan">🚀 当代科技拓展</span>';
-    return '<span class="tier-tag tier-primary">📘 核心理论体系</span>';
-  }
+    (window.MKS_SPRINT.essays || []).forEach(es => {
+      const body = stripTags((es.parts || []).map(p => p.text).join(' '));
+      searchIndex.push({
+        title: `${es.rank} · ${es.question}`,
+        sub: es.skeleton.slice(0, 95),
+        tag: '⚡ 模板',
+        route: 'formulas',
+        anchor: es.id,
+        hay: (es.question + ' ' + es.matchTip + ' ' + es.skeleton + ' ' + body).toLowerCase()
+      });
+    });
 
-  /* ===== 主题 / 动效 / 抽背模式 ===== */
-  function applyTheme() {
-    document.documentElement.setAttribute('data-theme', state.theme === 'light' ? 'light' : 'dark');
-    const btn = document.getElementById('btn-theme');
-    if (btn) {
-      if (state.theme === 'light') {
-        btn.textContent = '🌌';
-        btn.title = '切换到深空星穹（深色科技模式）';
-      } else {
-        btn.textContent = '☀️';
-        btn.title = '切换到晨曦天穹（日间浅色模式）';
-      }
-    }
-  }
+    (window.MKS_SPRINT.cases || []).forEach(c => {
+      searchIndex.push({
+        title: `案例：${c.title}`,
+        sub: stripTags(c.fact).slice(0, 95),
+        tag: '📦 案例',
+        route: 'cases',
+        anchor: c.id,
+        hay: stripTags(c.title + ' ' + c.tag + ' ' + c.fact + ' ' + c.theory).toLowerCase()
+      });
+    });
 
-  function applyMotion() {
-    if (window.MKS_COSMOS) window.MKS_COSMOS.setRunning(state.motion !== false);
-    const btn = document.getElementById('btn-motion');
-    if (btn) {
-      btn.style.opacity = state.motion !== false ? '1' : '0.48';
-      btn.title = state.motion !== false ? '星穹动态光影：已开启（点击关闭）' : '星穹动态光影：已关闭（点击开启）';
-    }
-  }
-
-  function applyClozeMode() {
-    document.body.classList.toggle('cloze-active', !!state.clozeMode);
-    if (!state.clozeMode) {
-      document.querySelectorAll('.cloze.revealed').forEach(el => el.classList.remove('revealed'));
-    }
-    const btn = document.getElementById('btn-cloze-global');
-    if (btn) {
-      btn.classList.toggle('active', !!state.clozeMode);
-      btn.textContent = state.clozeMode ? '🧠 关键词抽背：开' : '🧠 关键词抽背：关';
-    }
-  }
-
-  function applyTierFilter() {
-    document.body.classList.toggle('only-core', state.tierFilter === 'core');
-    document.querySelectorAll('.filter-pill').forEach(p => {
-      p.classList.toggle('active', p.dataset.tier === state.tierFilter);
+    (window.MKS_SPRINT.flashcards || []).forEach(fc => {
+      searchIndex.push({
+        title: `闪卡：${fc.q}`,
+        sub: fc.a.slice(0, 95),
+        tag: '🃏 闪卡',
+        route: 'flashcards',
+        anchor: '',
+        hay: (fc.q + ' ' + fc.a + ' ' + fc.cat).toLowerCase()
+      });
     });
   }
 
-  /* ===== 左侧边栏与顶部进度刷新 ===== */
   function updateChrome() {
-    const ov = getOverallProgress();
-    const pText = document.getElementById('overall-progress-text');
-    if (pText) pText.textContent = `${ov.pct}% (${ov.done}/${ov.total})`;
-
-    const nbCount = document.getElementById('notebook-count');
-    if (nbCount) nbCount.textContent = Object.keys(state.notebook || {}).length;
-
-    const essaysBadge = document.getElementById('nav-essays-badge');
-    if (essaysBadge) essaysBadge.textContent = `${(window.MKS_COURSE.essays || []).length}题`;
-
-    // 章节导航
-    const navCh = document.getElementById('nav-chapters');
-    if (navCh) {
-      navCh.innerHTML = getChapters().map(ch => {
-        const secs = ch.sections || [];
-        const d = secs.filter(s => state.completedSections[s.id]).length;
-        const pct = secs.length ? Math.round((d / secs.length) * 100) : 0;
-        const isDone = secs.length > 0 && d === secs.length;
-        const route = `ch-${ch.id}`;
-        const label = ch.id === 0 ? '绪' : String(ch.id);
-        return `
-          <button class="nav-item ${currentRoute === route ? 'active' : ''} ${isDone ? 'done' : ''}" data-route="${route}">
-            <span class="nav-ch-num">${label}</span>
-            <span class="nav-title">${escapeHTML(ch.shortTitle || ch.title)}</span>
-            <span class="nav-badge ${isDone ? 'badge-ok' : ''}">${pct}%</span>
-          </button>`;
-      }).join('');
-
-      navCh.querySelectorAll('.nav-item').forEach(btn => {
-        btn.addEventListener('click', () => navigate(btn.dataset.route));
-      });
+    // 主题
+    document.documentElement.setAttribute('data-theme', state.theme);
+    const themeBtn = document.getElementById('btn-theme');
+    if (themeBtn) {
+      themeBtn.textContent = state.theme === 'dark' ? '☀️' : '🌙';
+      themeBtn.title = state.theme === 'dark' ? '切换到晨曦天穹（浅色模式）' : '切换到深空星穹（暗色护眼）';
     }
 
+    // 手机阅读排版切换
+    const mobileOn = isMobileReaderActive();
+    document.body.classList.toggle('mobile-reader-mode', mobileOn);
+    document.documentElement.setAttribute('data-layout', mobileOn ? 'mobile' : 'desktop');
+    const layoutBtn = document.getElementById('btn-layout-mode');
+    if (layoutBtn) {
+      layoutBtn.classList.toggle('active', mobileOn);
+      layoutBtn.innerHTML = mobileOn
+        ? '<span class="lt-ico">🖥️</span><span class="lt-text">桌面版</span>'
+        : '<span class="lt-ico">📱</span><span class="lt-text">手机版</span>';
+      layoutBtn.title = mobileOn ? '切回桌面三栏版' : '一键切换适合手机单手刷背的精简排版';
+    }
+    if (!mobileOn) closeMobileOverlays();
+
+    // 星穹光影
+    const motionOn = state.motion !== false;
+    const motionBtn = document.getElementById('btn-motion');
+    if (motionBtn) {
+      motionBtn.classList.toggle('motion-off', !motionOn);
+      motionBtn.textContent = motionOn ? '✨' : '🌑';
+    }
+    if (window.MKS_COSMOS) {
+      if (typeof window.MKS_COSMOS.setRunning === 'function') window.MKS_COSMOS.setRunning(motionOn);
+    }
+
+    // 挖空抽背模式
+    document.body.classList.toggle('cloze-active', !!state.clozeGlobal);
+    const clozeBtn = document.getElementById('btn-cloze-global');
+    if (clozeBtn) {
+      clozeBtn.classList.toggle('active', !!state.clozeGlobal);
+      clozeBtn.textContent = mobileOn
+        ? (state.clozeGlobal ? '🧠 挖空开' : '🧠 挖空')
+        : (state.clozeGlobal ? '🧠 挖空抽背：开' : '🧠 挖空抽背：关');
+    }
+
+    // 进度与收藏计数
+    const ov = getOverallProgress();
+    const ovText = document.getElementById('overall-progress-text');
+    if (ovText) ovText.textContent = `${ov.pct}% (${ov.done}/${ov.total})`;
+
+    const nbCount = Object.keys(state.notebook || {}).length;
+    const nbEl = document.getElementById('notebook-count');
+    if (nbEl) {
+      nbEl.textContent = nbCount;
+      nbEl.className = 'nav-badge ' + (nbCount > 0 ? 'badge-red' : '');
+    }
+
+    // 左侧全局高亮
     document.querySelectorAll('#nav-global .nav-item').forEach(btn => {
-      btn.classList.toggle('active', btn.dataset.route === currentRoute);
+      btn.classList.toggle('active', btn.dataset.route === state.route);
     });
+
+    // 底部手机 Dock 高亮
+    document.querySelectorAll('#mobile-dock .dock-btn[data-dock-route]').forEach(btn => {
+      const r = btn.dataset.dockRoute;
+      const isAct = state.route === r || (r.startsWith('outline-') && state.route.startsWith('outline-'));
+      btn.classList.toggle('active', isAct);
+    });
+
+    // 左侧四大必考提纲
+    const navOut = document.getElementById('nav-outlines');
+    if (navOut) {
+      const shortNames = {
+        t1: '理解马克思主义科技观',
+        t2: '中国化科技观 & 自立自强',
+        t3: '科技的社会影响 & 双刃剑',
+        t4: '科技伦理与科技治理'
+      };
+      navOut.innerHTML = (window.MKS_SPRINT.outlines || []).map((o, idx) => {
+        const p = getOutlineProgress(o);
+        const isAct = state.route === `outline-${o.id}`;
+        const isDone = p.total > 0 && p.done === p.total;
+        return `
+          <button class="nav-item ${isAct ? 'active' : ''} ${isDone ? 'done' : ''}" data-route="outline-${o.id}">
+            <span class="nav-ch-num">${isDone ? '✓' : (idx + 1)}</span>
+            <span class="nav-title">${shortNames[o.id] || o.title}</span>
+            <span class="nav-badge ${p.pct === 100 ? 'badge-ok' : ''}">${p.pct}%</span>
+          </button>
+        `;
+      }).join('');
+    }
   }
 
-  /* ===== 路由调度 ===== */
   function navigate(route, anchorId) {
-    currentRoute = route || 'home';
-    state.lastRoute = currentRoute;
-    saveState();
-    if (location.hash !== '#' + currentRoute) {
-      history.replaceState(null, '', '#' + currentRoute);
+    if (route === 'outlines') route = 'outline-t2';
+    state.route = route;
+    // 若跳转至备用拓展母题，自动切到 all 显示
+    if (route === 'formulas' && anchorId && (anchorId === 'f-09' || anchorId === 'f-10')) {
+      state.formulaFilter = 'all';
     }
+    saveState();
+    updateChrome();
+    renderPage();
 
+    const scrollBox = document.getElementById('content-scroll');
+    if (anchorId) {
+      setTimeout(() => {
+        const el = document.getElementById(anchorId);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }, 60);
+    } else if (scrollBox) {
+      scrollBox.scrollTo({ top: 0, behavior: 'auto' });
+      requestAnimationFrame(() => { scrollBox.scrollTop = 0; });
+    }
+  }
+
+  function renderPage() {
     const root = document.getElementById('page-root');
     const tocList = document.getElementById('toc-list');
-    const scrollArea = document.getElementById('content-scroll');
+    if (!root) return;
 
-    if (currentRoute === 'home') renderHome(root, tocList);
-    else if (currentRoute === 'essays') renderEssays(root, tocList);
-    else if (currentRoute === 'cases') renderCases(root, tocList);
-    else if (currentRoute === 'memory') renderMemory(root, tocList);
-    else if (currentRoute === 'notebook') renderNotebook(root, tocList);
-    else if (currentRoute.startsWith('ch-')) {
-      const id = Number(currentRoute.replace('ch-', ''));
-      renderChapter(root, tocList, id);
+    if (state.route === 'home') {
+      renderHome(root, tocList);
+    } else if (state.route.startsWith('outline-')) {
+      renderOutline(root, tocList, state.route.replace('outline-', ''));
+    } else if (state.route === 'formulas') {
+      renderFormulas(root, tocList);
+    } else if (state.route === 'cases') {
+      renderCases(root, tocList);
+    } else if (state.route === 'flashcards') {
+      renderFlashcards(root, tocList);
+    } else if (state.route === 'notebook') {
+      renderNotebook(root, tocList);
     } else {
       renderHome(root, tocList);
     }
 
-    updateChrome();
-    applyClozeMode();
-    applyTierFilter();
-
-    // 移动端自动收起侧栏
-    const sb = document.getElementById('sidebar');
-    if (sb) sb.classList.remove('open-mobile');
-
-    if (anchorId) {
-      setTimeout(() => {
-        const target = document.getElementById(anchorId);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      }, 60);
-    } else if (scrollArea) {
-      scrollArea.scrollTop = 0;
-    }
+    bindClozeClicks(root);
   }
 
-  /* ===== 1. 备考总览与冲刺计划 ===== */
+  function bindClozeClicks(container) {
+    container.querySelectorAll('.cloze').forEach(sp => {
+      sp.addEventListener('click', () => {
+        if (document.body.classList.contains('cloze-active')) {
+          sp.classList.toggle('revealed');
+        }
+      });
+    });
+  }
+
+  function bindTocLinks(tocList) {
+    if (!tocList) return;
+    tocList.querySelectorAll('.toc-link').forEach(link => {
+      link.addEventListener('click', () => {
+        const el = document.getElementById(link.dataset.scroll);
+        if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        tocList.querySelectorAll('.toc-link').forEach(l => l.classList.remove('active'));
+        link.classList.add('active');
+        closeMobileOverlays();
+      });
+    });
+  }
+
+  function renderUniversalFormulaBox() {
+    const uf = window.MKS_SPRINT.universalFormula;
+    if (!uf) return '';
+    return `
+      <div class="card formula-master-card" id="universal-formula">
+        <h3 class="card-title">
+          <span>${uf.title}</span>
+          <span class="tier-tag tier-core">闭卷3道论述 · 80+ 保底神技</span>
+        </h3>
+        <p style="margin:0 0 14px;font-size:13.8px;color:var(--text-2);">${uf.subtitle}</p>
+        <div class="formula-steps-grid">
+          ${uf.steps.map(st => `
+            <div class="f-step-card tone-${st.color}">
+              <div class="f-step-top">
+                <span class="f-step-num">STEP ${st.num}</span>
+                <span class="f-step-role">${st.role}</span>
+              </div>
+              <div class="f-step-rule">🎯 写法：${st.rule}</div>
+              <div class="f-step-tpl">${st.template}</div>
+            </div>
+          `).join('')}
+        </div>
+      </div>
+    `;
+  }
+
+  // ==================== 1. 4天速通总览页 ====================
   function renderHome(root, tocList) {
-    const meta = window.MKS_COURSE.meta || {};
-    const chs = getChapters();
-    const essays = window.MKS_COURSE.essays || [];
-    const cases = window.MKS_COURSE.cases || [];
     const ov = getOverallProgress();
-    const plans = (meta.plans && meta.plans[state.planMode]) || [];
-    const doneDays = plans.filter((_, idx) => state.completedDays[`${state.planMode}-${idx}`]).length;
+    const outlines = window.MKS_SPRINT.outlines || [];
+    const plan = window.MKS_SPRINT.plan || [];
+    const doneDays = plan.filter(d => state.doneDays[d.id]).length;
 
     root.innerHTML = `
       <div class="hero-card" id="home-hero">
-        <h2>《马克思主义与当代科技》闭卷论述高分复习系统</h2>
-        <p>面向<strong>闭卷 2 小时 · 3 选 2 论述题（每题 600+ 字，先理论分析后案例说明）</strong>设计。完整整合原《自然辩证法概论》8 份核心资料（绪论 + 第 1–5 章），深度强化<strong>科技发展的社会影响、中国化时代化的马克思主义科技观、科技伦理与科技治理</strong>三大考纲核心，配套<strong>${essays.length} 道高频母题与一键关键词挖空抽背</strong>。</p>
+        <h2>马克思主义与当代科技 · 1月4日考前极速通关宝典</h2>
+        <p>紧扣老师最新 7 份原版上课 PPT 与 12 月 24/28 日亲口划定的核心考点，去芜存菁，浓缩为 <strong>4 大一页纸背诵提纲 + 1 套四段万能作答公式 + 10 道直接默写模板 + 12 张三行案例卡 + 28 张手机刷背闪卡</strong>。闭卷 3 道论述题，按口诀套公式背完稳拿 <strong>85+</strong>！</p>
         <div class="hero-stats">
           <div class="hero-stat">
-            <div class="hero-stat-val">绪论 + 5 章</div>
-            <div class="hero-stat-lbl">8份自然辩证法资料全融合</div>
+            <div class="hero-stat-val">闭卷 · 3 道论述</div>
+            <div class="hero-stat-lbl">老师明确卷面普遍 80+</div>
           </div>
           <div class="hero-stat">
-            <div class="hero-stat-val">${essays.length} 道论述母题</div>
-            <div class="hero-stat-lbl">四段骨架 + 700字范文 + 字数演练</div>
+            <div class="hero-stat-val">4 大提纲</div>
+            <div class="hero-stat-lbl">已背熟 ${ov.doneBlocks} / ${ov.totalBlocks} 核心块</div>
           </div>
           <div class="hero-stat">
-            <div class="hero-stat-val">${cases.length} 大前沿案例</div>
-            <div class="hero-stat-lbl">AI/新质生产力/双碳/基因/量子/西迁</div>
+            <div class="hero-stat-val">10 道公式模板</div>
+            <div class="hero-stat-lbl">含截图原题 &amp; PPT 思考题</div>
           </div>
           <div class="hero-stat">
             <div class="hero-stat-val">${ov.pct}%</div>
-            <div class="hero-stat-lbl">当前理论模块掌握进度</div>
+            <div class="hero-stat-lbl">闪卡已掌握 ${ov.doneCards}/${ov.totalCards}</div>
           </div>
         </div>
       </div>
 
-      ${(meta.examPillars && meta.examPillars.length) ? `
-        <div class="card" id="home-pillars" style="border-color:var(--warn-border);">
-          <div class="card-title">
-            <span>🔥 考纲核心聚焦：三大高频重点板块直达</span>
-            <button class="btn-sm btn-primary" data-jump-route="essays" data-jump-essay-cat="keyFocus">⭐ 直刷三大重点论述母题 →</button>
+      <div class="card sprint-exam-radar" id="home-radar">
+        <h3 class="card-title">
+          <span>🎯 老师划定绝对重中之重（点击直接背口诀与提纲）</span>
+          <span class="tier-tag tier-core">12.24 &amp; 12.28 课堂重点直击</span>
+        </h3>
+        <div class="pillar-quick-grid">
+          <div class="pillar-card" data-jump-route="outline-t2">
+            <div class="pillar-top">
+              <span class="tier-tag tier-core">🔥 截图点名原题</span>
+              <span class="pillar-go">去背提纲 →</span>
+            </div>
+            <h4>中国化时代化的马克思主义科技观</h4>
+            <p>五阶段演进（《天工开物》→延安→两弹一星→改开→新时代）+ <strong>新时代为什么要坚持高水平科技自立自强</strong> + 习近平“八个坚持”与新质生产力。</p>
           </div>
-          <div class="chapter-grid">
-            ${meta.examPillars.map(pl => `
-              <div class="ch-card" style="border-color:var(--primary-border);" data-jump-route="${pl.route}" data-jump-anchor="${pl.anchor || ''}">
-                <div class="ch-card-top">
-                  <span class="tier-tag tier-core">${escapeHTML(pl.badge)}</span>
-                  <span class="tier-tag tier-warn">${escapeHTML(pl.essayIds)}</span>
-                </div>
-                <div class="ch-card-title">${escapeHTML(pl.title)}</div>
-                <div class="ch-card-desc">${escapeHTML(pl.desc)}</div>
-                <div style="font-size:12px;font-weight:700;color:var(--primary);margin-top:4px;">点击进入精讲章节 →</div>
-              </div>
-            `).join('')}
+          <div class="pillar-card" data-jump-route="outline-t3">
+            <div class="pillar-top">
+              <span class="tier-tag tier-core">🔥 必考大题</span>
+              <span class="pillar-go">去背提纲 →</span>
+            </div>
+            <h4>科技发展的社会影响与双刃剑应对</h4>
+            <p>三改（生产方式/生活方式/数智治理）+ 三忧（就业分化/数字鸿沟/算法杀熟与骑手异化）+ 四维制度应对（法/伦/素/惠）。</p>
+          </div>
+          <div class="pillar-card" data-jump-route="outline-t4">
+            <div class="pillar-top">
+              <span class="tier-tag tier-core">🔥 张老师点名专题</span>
+              <span class="pillar-go">去背提纲 →</span>
+            </div>
+            <h4>科技伦理与科技治理</h4>
+            <p>五大原则口诀“<strong>福生公风透</strong>” + 科技异化四表现 + 中欧美 AI 治理对比 + 贺建奎三维治理与医学伦理四原则。</p>
           </div>
         </div>
-      ` : ''}
-
-      <div class="card" id="home-strategy">
-        <div class="card-title">
-          <span>🎯 闭卷 600+ 字论述题高分心法（3 选 2 评分维度解析）</span>
-          <button class="btn-sm btn-primary" data-jump-route="essays">直达 ${essays.length} 道高频母题 →</button>
+        <div class="sprint-quick-links">
+          <button type="button" class="btn btn-primary" data-jump-route="formulas" data-jump-anchor="f-01">🔥 直达截图必背原题：为何坚持科技自立自强？</button>
+          <button type="button" class="btn btn-outline" data-jump-route="outline-t1">📘 10 分钟速通：理解马克思主义科技观</button>
+          <button type="button" class="btn btn-outline" data-jump-route="flashcards">🃏 手机刷背 28 张采分闪卡</button>
         </div>
-        <div class="callout core-box">
-          <div class="callout-title">新旧课程衔接规律：理论底座 = 自然辩证法五大板块；案例落脚 = 当代前沿科技与国家战略</div>
-          <p style="margin:4px 0 0;">闭卷论述最忌“只背干巴巴的几条定义凑不够字数”，或“全篇泛泛谈新闻没有马克思主义理论高度”。推荐牢记<strong>四段式高分结构（总—分—例—升）</strong>，配合顶部 <code>🧠 关键词抽背</code> 按钮把核心术语背熟，每题轻松写足 700–850 字！</p>
-        </div>
-        <table class="data-table">
-          <thead>
-            <tr>
-              <th style="width:18%;">段落结构</th>
-              <th style="width:14%;">建议字数</th>
-              <th>核心写作要求与采分要点</th>
-            </tr>
-          </thead>
-          <tbody>
-            <tr>
-              <td><strong>① 破题定义总论</strong></td>
-              <td>约 100–120 字</td>
-              <td>直接界定题目核心概念（如自然观、科技异化、科学精神、习近平科技创新观），一句话亮明马克思主义唯物辩证法总立场，切忌绕弯子。</td>
-            </tr>
-            <tr>
-              <td><strong>② 理论分点展开</strong></td>
-              <td>约 320–400 字</td>
-              <td>按“第一、第二、第三”或“内在逻辑—辩证统一”分 3–4 条展开教材核心原理，每条采用<strong>「关键词小标题 + 机制阐释 + 马恩/经典原话支撑」</strong>。</td>
-            </tr>
-            <tr>
-              <td><strong>③ 当代科技案例</strong></td>
-              <td>约 180–220 字</td>
-              <td>紧密对接题目调用 1–2 个当代热点案例（如生成式 AI、新质生产力/C919、双碳绿色科技、基因编辑伦理、FAST/量子计算），做到“以案证理、理案互嵌”。</td>
-            </tr>
-            <tr>
-              <td><strong>④ 价值升华落脚</strong></td>
-              <td>约 80–100 字</td>
-              <td>升华到“人与自然和谐共生 / 科技向善与人类解放 / 高水平科技自立自强 / 青年科技工作者使命（可联系西迁精神与四个面向）”，收束有力。</td>
-            </tr>
-          </tbody>
-        </table>
       </div>
+
+      ${renderUniversalFormulaBox()}
 
       <div class="card" id="home-plan">
-        <div class="card-title">
-          <span>📅 闭卷冲刺打卡计划（已完成 ${doneDays}/${plans.length} 天）</span>
-          <div class="plan-tabs" style="margin:0;">
-            <button class="chip-btn ${state.planMode === 'sprint7' ? 'active' : ''}" data-plan="sprint7">7天系统拿高分</button>
-            <button class="chip-btn ${state.planMode === 'cram3' ? 'active' : ''}" data-plan="cram3">3天考前急救包</button>
-          </div>
-        </div>
+        <h3 class="card-title">
+          <span>📅 考前 4 天极速背诵打卡计划（每天仅需 1–1.5 小时）</span>
+          <span class="tier-tag tier-ok">已完成 ${doneDays} / ${plan.length} 天</span>
+        </h3>
         <div class="plan-list">
-          ${plans.map((p, idx) => {
-            const key = `${state.planMode}-${idx}`;
-            const checked = !!state.completedDays[key];
+          ${plan.map(d => {
+            const ck = !!state.doneDays[d.id];
             return `
-              <div class="plan-row ${checked ? 'done' : ''}">
-                <input type="checkbox" class="plan-check" data-day-key="${key}" ${checked ? 'checked' : ''} />
-                <div class="plan-day">${escapeHTML(p.day)}</div>
-                <div class="plan-main">
-                  <div class="plan-title">${escapeHTML(p.title)}</div>
-                  <div class="plan-tasks">${escapeHTML(p.tasks)}</div>
+              <div class="plan-day ${ck ? 'checked' : ''}">
+                <input type="checkbox" class="plan-checkbox" data-day-id="${d.id}" ${ck ? 'checked' : ''} />
+                <span class="plan-day-badge">${d.day}</span>
+                <div class="plan-day-main">
+                  <div class="plan-day-title">${d.title}</div>
+                  <div class="plan-day-desc">${d.tasks}</div>
                 </div>
-                <button class="btn-xs btn-outline" style="flex:none;" data-jump-route="${p.route}">进入 →</button>
-              </div>`;
-          }).join('')}
-        </div>
-      </div>
-
-      <div class="card" id="home-chapters">
-        <div class="card-title">
-          <span>📚 全课程 6 大理论板块速览</span>
-          <span class="tier-tag tier-cyan">先搭理论骨架，再背论述模板</span>
-        </div>
-        <div class="chapter-grid">
-          ${chs.map(ch => {
-            const secs = ch.sections || [];
-            const d = secs.filter(s => state.completedSections[s.id]).length;
-            const pct = secs.length ? Math.round((d / secs.length) * 100) : 0;
-            return `
-              <div class="ch-card" data-jump-route="ch-${ch.id}">
-                <div class="ch-card-top">
-                  <span class="tier-tag ${ch.examWeight && ch.examWeight.includes('必考') ? 'tier-core' : 'tier-primary'}">${escapeHTML(ch.badge || ('第' + ch.id + '章'))}</span>
-                  <span style="font-size:12px;font-weight:700;color:var(--text-3);">${pct}%</span>
-                </div>
-                <div class="ch-card-title">${escapeHTML(ch.title)}</div>
-                <div class="ch-card-desc">${escapeHTML(ch.summary)}</div>
-                <div class="ch-prog-bar"><div class="ch-prog-fill" style="width:${pct}%"></div></div>
-              </div>`;
+                <button type="button" class="btn-sm btn-outline" data-jump-route="${d.jumpRoute}" data-jump-anchor="${d.jumpAnchor || ''}">开始背 →</button>
+              </div>
+            `;
           }).join('')}
         </div>
       </div>
     `;
 
     root.querySelectorAll('[data-jump-route]').forEach(el => {
-      el.addEventListener('click', () => {
-        if (el.dataset.jumpEssayCat) activeEssayCat = el.dataset.jumpEssayCat;
-        navigate(el.dataset.jumpRoute, el.dataset.jumpAnchor || '');
-      });
+      el.addEventListener('click', () => navigate(el.dataset.jumpRoute, el.dataset.jumpAnchor || ''));
     });
-    root.querySelectorAll('[data-plan]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        state.planMode = btn.dataset.plan;
+
+    root.querySelectorAll('.plan-checkbox').forEach(cb => {
+      cb.addEventListener('change', () => {
+        if (cb.checked) state.doneDays[cb.dataset.dayId] = true;
+        else delete state.doneDays[cb.dataset.dayId];
         saveState();
-        renderHome(root, tocList);
-      });
-    });
-    root.querySelectorAll('.plan-check').forEach(chk => {
-      chk.addEventListener('change', () => {
-        if (chk.checked) state.completedDays[chk.dataset.dayKey] = true;
-        else delete state.completedDays[chk.dataset.dayKey];
-        saveState();
-        renderHome(root, tocList);
+        cb.closest('.plan-day').classList.toggle('checked', cb.checked);
       });
     });
 
-    setTOC(tocList, [
-      { id: 'home-hero', text: '课程定位与进度' },
-      { id: 'home-pillars', text: '🔥 考纲三大重点直达' },
-      { id: 'home-strategy', text: '🎯 600字论述高分心法' },
-      { id: 'home-plan', text: '📅 冲刺背诵打卡计划' },
-      { id: 'home-chapters', text: '📚 6大理论板块速览' }
-    ]);
+    if (tocList) {
+      tocList.innerHTML = [
+        { id: 'home-hero', text: '🚀 考情总览' },
+        { id: 'home-radar', text: '🎯 老师划定重中之重' },
+        { id: 'universal-formula', text: '⚡ 四段万能得分公式' },
+        { id: 'home-plan', text: '📅 4 天极速打卡计划' }
+      ].map(t => `<a class="toc-link" data-scroll="${t.id}">${t.text}</a>`).join('');
+      bindTocLinks(tocList);
+    }
   }
 
-  /* ===== 2. 理论章节精讲视图 ===== */
-  function renderChapter(root, tocList, chId) {
-    const chs = getChapters();
-    const ch = chs.find(c => c.id === chId) || chs[0];
-    if (!ch) return;
-
-    const secs = ch.sections || [];
-    const doneCnt = secs.filter(s => state.completedSections[s.id]).length;
-    const pct = secs.length ? Math.round((doneCnt / secs.length) * 100) : 0;
-    const idx = chs.findIndex(c => c.id === ch.id);
-    const prevCh = idx > 0 ? chs[idx - 1] : null;
-    const nextCh = idx < chs.length - 1 ? chs[idx + 1] : null;
+  // ==================== 2. 四大必考背诵提纲页 ====================
+  function renderOutline(root, tocList, outlineId) {
+    const outlines = window.MKS_SPRINT.outlines || [];
+    const idx = Math.max(0, outlines.findIndex(o => o.id === outlineId));
+    const o = outlines[idx];
+    if (!o) {
+      renderHome(root, tocList);
+      return;
+    }
+    const p = getOutlineProgress(o);
+    const prevO = idx > 0 ? outlines[idx - 1] : null;
+    const nextO = idx < outlines.length - 1 ? outlines[idx + 1] : null;
 
     root.innerHTML = `
-      <div class="ch-header-card" id="ch-top">
-        <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-          <span class="tier-tag tier-primary">${escapeHTML(ch.badge || ('第' + ch.id + '章'))}</span>
-          ${ch.examWeight ? `<span class="tier-tag tier-core">${escapeHTML(ch.examWeight)}</span>` : ''}
-          <span class="tier-tag tier-ok">本章掌握 ${doneCnt}/${secs.length} (${pct}%)</span>
+      <div class="ch-header" id="o-top">
+        <div class="ch-header-meta">
+          <span class="tier-tag tier-core">${o.badge}</span>
+          <span class="tier-tag tier-cyan">⏱️ ${o.readMinutes}</span>
+          <span class="tier-tag tier-ok">背诵进度 ${p.done} / ${p.total} (${p.pct}%)</span>
         </div>
-        <h2>${escapeHTML(ch.title)}</h2>
-        <p class="ch-sub">${escapeHTML(ch.summary)}</p>
-        <div class="ch-radar-grid">
-          <div class="radar-box">
-            <div class="radar-lbl">📂 资料来源对应</div>
-            <div class="radar-val">${escapeHTML(ch.sourceMap || '整合8份自然辩证法核心资料')}</div>
-          </div>
-          <div class="radar-box">
-            <div class="radar-lbl">🔥 核心论述命题方向</div>
-            <div class="radar-val">${escapeHTML(ch.essayFocus || '基本原理 + 当代科技案例分析')}</div>
-          </div>
-          <div class="radar-box">
-            <div class="radar-lbl">🚀 推荐搭配当代科技案例</div>
-            <div class="radar-val">${escapeHTML(ch.techLinks || 'AI伦理 / 新质生产力 / 生态科技')}</div>
-          </div>
+        <h2>${o.title}</h2>
+        <p class="ch-header-summary">${o.subtitle}</p>
+        <div class="outline-top-actions">
+          <button type="button" class="btn-sm btn-primary" id="btn-outline-cloze">${state.clozeGlobal ? '👁️ 显示全部挖空答案' : '🧠 开启挖空抽背本页'}</button>
+          <button type="button" class="btn-sm btn-outline" id="btn-outline-mark-all">✓ 标记本专题全部已背熟</button>
+          <button type="button" class="btn-sm btn-outline" data-jump-route="formulas">⚡ 去套用公式化答题模板 →</button>
         </div>
       </div>
 
-      ${(ch.roadmap && ch.roadmap.length) ? `
-        <div class="chapter-roadmap" id="ch-${ch.id}-roadmap">
-          <div class="roadmap-head">
-            <h3>🗺️ 本章逻辑演进路线图：理论是如何一步步建构起来的？</h3>
-            <span class="tier-tag tier-cyan">先立全局骨架，再填核心词条</span>
-          </div>
-          <div class="roadmap-track">
-            ${ch.roadmap.map((n, i) => `
-              <div class="roadmap-node">
-                <div class="roadmap-step-tag">${escapeHTML(n.step || ('0' + (i + 1)))}</div>
-                <div class="roadmap-node-title">${escapeHTML(n.title)}</div>
-                <div class="roadmap-node-desc">${n.desc}</div>
-                ${n.hook ? `<div class="roadmap-node-hook">${n.hook}</div>` : ''}
-              </div>
-            `).join('')}
-          </div>
-        </div>
-      ` : ''}
+      <div class="mnemonic-gold-card" id="o-mnemonic">
+        <div class="mnemonic-head">${o.mnemonicTitle}</div>
+        <div class="mnemonic-body">${o.mnemonicBody}</div>
+      </div>
 
-      ${secs.map(sec => {
-        const isDone = !!state.completedSections[sec.id];
+      ${(o.blocks || []).map(b => {
+        const done = !!state.doneBlocks[b.id];
         return `
-          <section class="section-block" id="${sec.id}" data-tier="${sec.tier || 'core'}">
+          <section class="section-block sprint-block ${done ? 'is-done' : ''}" id="${b.id}">
             <div class="section-head">
               <div>
-                <div style="margin-bottom:6px;display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
-                  ${tierBadgeHTML(sec.tier)}
-                  ${sec.tag ? `<span class="tier-tag tier-violet">${escapeHTML(sec.tag)}</span>` : ''}
-                </div>
-                <h3>${escapeHTML(sec.title)}</h3>
+                <div style="margin-bottom:6px;"><span class="tier-tag tier-core">${b.tag}</span></div>
+                <h3>${b.title}</h3>
               </div>
-              <button class="btn-sm ${isDone ? 'btn-ok' : 'btn-outline'} btn-mark-sec" data-sec-id="${sec.id}">
-                ${isDone ? '✓ 已掌握' : '○ 标记掌握'}
+              <button type="button" class="btn-sm ${done ? 'btn-ok' : 'btn-outline'} btn-mark-block" data-block-id="${b.id}">
+                ${done ? '✓ 已背熟' : '○ 标记背熟'}
               </button>
             </div>
-
-            ${sec.intuition ? `
-              <div class="callout intuition">
-                <div class="callout-title">💡 核心脉络提要</div>
-                <div>${sec.intuition}</div>
-              </div>
-            ` : ''}
-
-            <div class="section-body">${sec.content || ''}</div>
-
-            ${(sec.derivation && sec.derivation.steps && sec.derivation.steps.length) ? `
-              <div class="stepper-card" data-stepper-total="${sec.derivation.steps.length}" data-stepper-shown="1">
-                <div class="stepper-head">
-                  <span class="stepper-title">🪜 ${escapeHTML(sec.derivation.title)}</span>
-                  <div class="stepper-actions">
-                    <span class="stepper-progress">第 <strong class="st-cur">1</strong> / ${sec.derivation.steps.length} 步</span>
-                    <button class="btn-xs btn-primary btn-st-next">下一步论证 →</button>
-                    <button class="btn-xs btn-outline btn-st-all">展开全部</button>
-                    <button class="btn-xs btn-ghost btn-st-reset">重置</button>
-                  </div>
-                </div>
-                <div class="stepper-body">
-                  ${sec.derivation.steps.map((st, si) => `
-                    <div class="stepper-step ${si === 0 ? '' : 'hidden'}" data-step-idx="${si}">
-                      <div class="stepper-step-label">${escapeHTML(st.label)}</div>
-                      <div>${st.body}</div>
-                    </div>
-                  `).join('')}
-                </div>
-              </div>
-            ` : ''}
+            <ul class="sprint-point-list">
+              ${(b.points || []).map(pt => `<li>${pt}</li>`).join('')}
+            </ul>
           </section>
         `;
       }).join('')}
 
+      ${(o.quotes && o.quotes.length) ? `
+        <div class="card" id="o-quotes">
+          <h3 class="card-title">💬 考场加分原话与硬核数据（直接写进卷面）</h3>
+          <div class="sprint-quotes">
+            ${o.quotes.map(q => `<div class="sprint-quote-item">“${q}”</div>`).join('')}
+          </div>
+        </div>
+      ` : ''}
+
       <div class="ch-footer-nav">
         <div>
-          ${prevCh ? `<button class="btn btn-outline" data-jump-route="ch-${prevCh.id}">← 上一章：${escapeHTML(prevCh.shortTitle || prevCh.title)}</button>` : `<button class="btn btn-outline" data-jump-route="home">← 返回总览</button>`}
-        </div>
-        <div style="display:flex;gap:8px;flex-wrap:wrap;">
-          <button class="btn btn-ghost" id="btn-mark-all-ch">✓ 标记本章全部已掌握</button>
-          <button class="btn btn-warn" data-jump-route="essays">📝 练本章论述母题</button>
+          ${prevO ? `<button type="button" class="btn btn-outline" data-jump-route="outline-${prevO.id}">← 上一提纲</button>` : `<button type="button" class="btn btn-outline" data-jump-route="home">← 返回总览</button>`}
         </div>
         <div>
-          ${nextCh ? `<button class="btn btn-primary" data-jump-route="ch-${nextCh.id}">下一章：${escapeHTML(nextCh.shortTitle || nextCh.title)} →</button>` : `<button class="btn btn-primary" data-jump-route="essays">进入 600 字论述母题特训 →</button>`}
+          <button type="button" class="btn btn-ghost" data-jump-route="formulas">⚡ 去背对应公式化模板</button>
+        </div>
+        <div>
+          ${nextO ? `<button type="button" class="btn btn-primary" data-jump-route="outline-${nextO.id}">下一提纲 →</button>` : `<button type="button" class="btn btn-primary" data-jump-route="formulas">进入 10 大公式化模板 →</button>`}
         </div>
       </div>
     `;
 
-    bindInteractive(root);
-
-    root.querySelectorAll('.btn-mark-sec').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const sid = btn.dataset.secId;
-        if (state.completedSections[sid]) delete state.completedSections[sid];
-        else state.completedSections[sid] = true;
-        saveState();
-        updateChrome();
-        const done = !!state.completedSections[sid];
-        btn.className = `btn-sm ${done ? 'btn-ok' : 'btn-outline'} btn-mark-sec`;
-        btn.textContent = done ? '✓ 已掌握' : '○ 标记掌握';
-      });
+    root.querySelector('#btn-outline-cloze').addEventListener('click', () => {
+      state.clozeGlobal = !state.clozeGlobal;
+      saveState();
+      updateChrome();
+      renderOutline(root, tocList, outlineId);
+      bindClozeClicks(root);
     });
 
-    const markAll = root.querySelector('#btn-mark-all-ch');
-    if (markAll) {
-      markAll.addEventListener('click', () => {
-        secs.forEach(s => { state.completedSections[s.id] = true; });
+    root.querySelector('#btn-outline-mark-all').addEventListener('click', () => {
+      (o.blocks || []).forEach(b => { state.doneBlocks[b.id] = true; });
+      saveState();
+      updateChrome();
+      renderOutline(root, tocList, outlineId);
+      bindClozeClicks(root);
+    });
+
+    root.querySelectorAll('.btn-mark-block').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const bid = btn.dataset.blockId;
+        if (state.doneBlocks[bid]) delete state.doneBlocks[bid];
+        else state.doneBlocks[bid] = true;
         saveState();
-        renderChapter(root, tocList, ch.id);
         updateChrome();
+        const done = !!state.doneBlocks[bid];
+        btn.className = `btn-sm ${done ? 'btn-ok' : 'btn-outline'} btn-mark-block`;
+        btn.textContent = done ? '✓ 已背熟' : '○ 标记背熟';
+        btn.closest('.sprint-block').classList.toggle('is-done', done);
       });
-    }
+    });
 
     root.querySelectorAll('[data-jump-route]').forEach(el => {
-      el.addEventListener('click', () => {
-        if (el.dataset.jumpEssayCat) activeEssayCat = el.dataset.jumpEssayCat;
-        navigate(el.dataset.jumpRoute, el.dataset.jumpAnchor || '');
-      });
+      el.addEventListener('click', () => navigate(el.dataset.jumpRoute));
     });
 
-    const tocItems = [{ id: 'ch-top', text: '本章考情概览' }];
-    if (ch.roadmap && ch.roadmap.length) tocItems.push({ id: `ch-${ch.id}-roadmap`, text: '🗺️ 逻辑演进路线图' });
-    secs.forEach(s => tocItems.push({ id: s.id, text: (s.tier === 'core' ? '🔥 ' : '') + s.title }));
-    setTOC(tocList, tocItems);
+    if (tocList) {
+      const items = [
+        { id: 'o-top', text: '提纲总览' },
+        { id: 'o-mnemonic', text: '🧠 速记口诀卡' },
+        ...(o.blocks || []).map(b => ({ id: b.id, text: b.title })),
+        { id: 'o-quotes', text: '💬 考场原话与数据' }
+      ];
+      tocList.innerHTML = items.map(t => `<a class="toc-link" data-scroll="${t.id}">${escapeHtml(t.text)}</a>`).join('');
+      bindTocLinks(tocList);
+    }
   }
 
-  /* ===== 3. 600字高频论述母题特训视图 ===== */
-  function renderEssays(root, tocList) {
-    const allEssays = window.MKS_COURSE.essays || [];
-    const keyCnt = allEssays.filter(e => e.keyFocus).length;
-    const cats = ['all', 'keyFocus', '绪论与自然观', '科技观与异化', '科技方法论与科学精神', '科技社会论与伦理', '中国马克思主义科技观'];
-    const filtered = activeEssayCat === 'all' ? allEssays
-      : activeEssayCat === 'keyFocus' ? allEssays.filter(e => e.keyFocus)
-      : allEssays.filter(e => e.category === activeEssayCat);
+  // ==================== 3. 10 大公式化答题模板页 ====================
+  function renderFormulas(root, tocList) {
+    const all = window.MKS_SPRINT.essays || [];
+    const filter = state.formulaFilter || 'core';
+    const list = all.filter(es => {
+      if (filter === 'all') return true;
+      if (filter === 'core') return es.priority === 'core';
+      return es.pillar === filter;
+    });
+
+    const coreCnt = all.filter(e => e.priority === 'core').length;
+    const filters = [
+      { key: 'core', label: `🔥 必背重中之重 (${coreCnt}题)` },
+      { key: 'all', label: `全部模板 (${all.length}题)` },
+      { key: '中国化科技观', label: '中国化科技观 / 自立自强' },
+      { key: '科技社会影响', label: '科技社会影响 / 双刃剑' },
+      { key: '科技伦理治理', label: '科技伦理与科技治理' }
+    ];
 
     root.innerHTML = `
-      <div class="hero-card" id="essays-top">
-        <h2>📝 600+ 字高频闭卷论述母题库（共 ${allEssays.length} 题）</h2>
-        <p>全面覆盖原《自然辩证法》8 份真题/复习题，并重点加码<strong>科技发展的社会影响、中国化时代化的马克思主义科技观、科技伦理与科技治理</strong>三大考纲核心（标有 <code>⭐ 考纲核心重点</code> 共 ${keyCnt} 题）。每题配齐「四段式得分骨架 + 850–1030 字完整范文 + 600 字模拟默写与实时字数统计」。</p>
+      <div class="ch-header" id="f-top">
+        <div class="ch-header-meta">
+          <span class="tier-tag tier-core">闭卷 3 道论述 · 直接套公式默写</span>
+          <span class="tier-tag tier-ok">含 12.28 截图原题 + PPT 课后原版思考题</span>
+        </div>
+        <h2>⚡ 万能公式化答题模板（背熟前 8 题稳过 85+）</h2>
+        <p class="ch-header-summary">每一道模板都严格按<strong>「①破题定调 → ②理论分点 → ③案例佐证 → ④升华落脚」</strong>四色块拆解。先背紫色骨架口诀，再开右上角「🧠 挖空抽背」刷 2 遍，考场直接按公式下笔！</p>
+        <div class="filter-bar" style="margin-top:14px;margin-bottom:0;">
+          ${filters.map(f => `
+            <button type="button" class="chip-btn ${filter === f.key ? 'active' : ''}" data-ff="${f.key}">${f.label}</button>
+          `).join('')}
+        </div>
       </div>
 
-      <div class="filter-bar" id="essay-cat-bar">
-        ${cats.map(c => {
-          const lbl = c === 'all' ? `全部母题 (${allEssays.length})`
-            : c === 'keyFocus' ? `⭐ 考纲三大重点 (${keyCnt}题)`
-            : escapeHTML(c);
-          return `<button class="chip-btn ${activeEssayCat === c ? 'active' : ''}" data-cat="${escapeAttr(c)}">${lbl}</button>`;
-        }).join('')}
-      </div>
+      ${renderUniversalFormulaBox()}
 
-      ${filtered.map((es, idx) => {
-        const inNb = !!state.notebook[es.id];
-        const draftVal = (state.drafts && state.drafts[es.id]) || '';
-        const draftLen = countChars(draftVal);
-        const modelLen = countChars(stripTags(es.modelAnswer));
-        const pct = Math.min(100, Math.round((draftLen / 600) * 100));
-        return `
-          <article class="essay-card" id="${es.id}" data-tier="${es.tier || 'core'}">
-            <div class="essay-head">
-              <div>
-                <div class="essay-meta">
-                  <span class="tier-tag tier-core">母题 ${String(idx + 1).padStart(2, '0')} · ${escapeHTML(es.freq || '极高频')}</span>
-                  ${es.keyFocus ? `<span class="tier-tag tier-warn">⭐ 考纲核心重点</span>` : ''}
-                  <span class="tier-tag tier-primary">${escapeHTML(es.category)}</span>
-                  <span class="tier-tag tier-cyan">范文约 ${modelLen} 字</span>
-                  ${es.source ? `<span class="tier-tag tier-violet">${escapeHTML(es.source)}</span>` : ''}
+      <div id="formula-list">
+        ${list.map(es => {
+          const saved = !!state.notebook[es.id];
+          const draft = state.drafts[es.id] || '';
+          const charCount = draft.replace(/\s+/g, '').length;
+          return `
+            <article class="essay-card sprint-essay-card" id="${es.id}">
+              <div class="essay-head">
+                <div class="essay-meta-row">
+                  <span class="tier-tag ${es.priority === 'core' ? 'tier-core' : 'tier-cyan'}">${es.rank}</span>
+                  <span class="tier-tag tier-ppt">${es.pillar}</span>
+                  <span class="essay-src-txt">📌 ${escapeHtml(es.source)}</span>
                 </div>
-                <div class="essay-title">${escapeHTML(es.title)}</div>
+                <button type="button" class="btn-xs ${saved ? 'btn-ok' : 'btn-outline'} btn-fav-item"
+                  data-fav-id="${es.id}" data-fav-kind="formula">
+                  ${saved ? '★ 已入背诵夹' : '☆ 收藏背诵'}
+                </button>
               </div>
-              <button class="btn-xs btn-outline btn-fav" style="flex:none;"
-                data-fav-id="${es.id}"
-                data-fav-title="${escapeAttr(es.title)}"
-                data-fav-source="${escapeAttr('论述母题 · ' + es.category)}"
-                data-fav-route="essays"
-                data-fav-anchor="${es.id}"
-                data-fav-excerpt="${escapeAttr(stripTags(es.skeleton.map(s => s.title + '：' + s.points).join('；')).slice(0, 140))}">
-                ${inNb ? '★ 已加入背诵夹' : '☆ 收藏背诵'}
-              </button>
-            </div>
-            <div class="essay-body">
-              <div style="font-size:13px;font-weight:700;color:var(--text-2);margin-bottom:6px;">🎯 闭卷四段式答题骨架（背下这 4 块就能自然展开 700+ 字）</div>
-              <div class="skeleton-grid">
-                ${(es.skeleton || []).map(sk => `
-                  <div class="skeleton-box">
-                    <div class="skeleton-step">${escapeHTML(sk.step)} · ${escapeHTML(sk.title)}</div>
-                    <div>${sk.points}</div>
+
+              <h3 class="essay-question">${escapeHtml(es.question)}</h3>
+
+              <div class="match-tip-bar">🎯 <strong>考场秒套信号：</strong>${escapeHtml(es.matchTip)}</div>
+              <div class="skeleton-strip">🧠 <strong>15 秒背诵骨架：</strong>${escapeHtml(es.skeleton)}</div>
+
+              <div class="formula-parts">
+                ${(es.parts || []).map(pt => `
+                  <div class="formula-part tone-${pt.tone}">
+                    <div class="formula-part-lbl">${pt.label}</div>
+                    <div class="formula-part-txt">${pt.text}</div>
                   </div>
                 `).join('')}
               </div>
 
               <div class="essay-actions">
-                <button class="btn-sm btn-primary btn-toggle-model">📖 展开 700+ 字完整范文（含关键词挖空）</button>
-                <button class="btn-sm btn-outline btn-toggle-draft">✍️ 打开 600 字模拟默写区 ${draftLen > 0 ? `(已写 ${draftLen} 字)` : ''}</button>
-                <button class="btn-sm btn-ghost btn-reveal-essay-clozes">👁️ 全部显现本题关键词</button>
+                <button type="button" class="btn-sm btn-outline btn-toggle-draft">✍️ 600字默写练笔（当前 ${charCount} 字）</button>
+                <button type="button" class="btn-sm btn-ghost btn-copy-formula" data-copy-id="${es.id}">📋 复制纯文本答案</button>
               </div>
 
-              <div class="essay-panel">
-                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;gap:8px;flex-wrap:wrap;">
-                  <strong style="color:var(--primary);font-size:14px;">📝 高分完整论述范文（约 ${modelLen} 字 · 先理论分析，后案例说明）</strong>
-                  <span class="tier-tag tier-warn">开启顶部「🧠 关键词抽背」可点选遮罩自测</span>
+              <div class="essay-draft-box hidden">
+                <div class="draft-top">
+                  <span>闭卷计时默写演练（本地自动保存）</span>
+                  <span class="draft-counter ${charCount >= 600 ? 'ok' : ''}">已写 <strong>${charCount}</strong> 字（目标 600+ 字）</span>
                 </div>
-                <div class="essay-model-text">${es.modelAnswer}</div>
-                ${es.rubric ? `
-                  <div class="callout intuition" style="margin:14px 0 0;">
-                    <div class="callout-title">✅ 阅卷采分点核对清单</div>
-                    <div>${es.rubric}</div>
-                  </div>
-                ` : ''}
-              </div>
-
-              <div class="draft-box">
-                <div style="font-size:13px;font-weight:700;color:var(--primary);margin-bottom:6px;">✍️ 闭卷模拟提纲 / 默写演练（自动保存在本地浏览器）</div>
-                <textarea class="draft-textarea" data-draft-id="${es.id}" placeholder="尝试不看范文，按「①破题定义 → ②理论分点 → ③当代科技案例 → ④价值升华」默写提纲或完整论述，实时统计是否达到 600 字...">${escapeHTML(draftVal)}</textarea>
-                <div class="draft-meter-row">
-                  <span>有效字数：<strong class="draft-cnt">${draftLen}</strong> / 600 字 <span class="draft-status">${draftLen >= 600 ? '✅ 已达标！' : '（继续展开理论或补充案例）'}</span></span>
-                  <div class="draft-bar"><div class="draft-bar-fill" style="width:${pct}%"></div></div>
-                </div>
-              </div>
-            </div>
-          </article>
-        `;
-      }).join('')}
-    `;
-
-    root.querySelectorAll('#essay-cat-bar .chip-btn').forEach(btn => {
-      btn.addEventListener('click', () => {
-        activeEssayCat = btn.dataset.cat;
-        renderEssays(root, tocList);
-        applyClozeMode();
-      });
-    });
-
-    root.querySelectorAll('.essay-card').forEach(card => {
-      const mBtn = card.querySelector('.btn-toggle-model');
-      const mPanel = card.querySelector('.essay-panel');
-      if (mBtn && mPanel) {
-        mBtn.addEventListener('click', () => {
-          const open = mPanel.classList.toggle('show');
-          mBtn.textContent = open ? '📖 收起完整范文' : '📖 展开 700+ 字完整范文（含关键词挖空）';
-        });
-      }
-      const dBtn = card.querySelector('.btn-toggle-draft');
-      const dBox = card.querySelector('.draft-box');
-      if (dBtn && dBox) {
-        dBtn.addEventListener('click', () => dBox.classList.toggle('show'));
-      }
-      const rBtn = card.querySelector('.btn-reveal-essay-clozes');
-      if (rBtn) {
-        rBtn.addEventListener('click', () => {
-          card.querySelectorAll('.cloze').forEach(el => el.classList.add('revealed'));
-        });
-      }
-      const ta = card.querySelector('.draft-textarea');
-      if (ta) {
-        ta.addEventListener('input', () => {
-          const id = ta.dataset.draftId;
-          state.drafts[id] = ta.value;
-          saveState();
-          const len = countChars(ta.value);
-          const pct = Math.min(100, Math.round((len / 600) * 100));
-          card.querySelector('.draft-cnt').textContent = len;
-          card.querySelector('.draft-status').textContent = len >= 600 ? '✅ 已达标！' : '（继续展开理论或补充案例）';
-          card.querySelector('.draft-bar-fill').style.width = pct + '%';
-        });
-      }
-    });
-
-    bindInteractive(root);
-
-    setTOC(tocList, [
-      { id: 'essays-top', text: '母题库总览' },
-      ...filtered.map((e, i) => ({ id: e.id, text: `${String(i + 1).padStart(2, '0')}. ${e.shortTitle || e.title}` }))
-    ]);
-  }
-
-  /* ===== 4. 当代科技前沿案例素材库 ===== */
-  function renderCases(root, tocList) {
-    const allCases = window.MKS_COURSE.cases || [];
-    const tags = ['all', 'AI与算法', '新质生产力', '生态双碳', '生命伦理', '大科学实验', '科学家精神'];
-    const filtered = activeCaseTag === 'all' ? allCases : allCases.filter(c => (c.tags || []).includes(activeCaseTag));
-
-    root.innerHTML = `
-      <div class="hero-card" id="cases-top">
-        <h2>🚀 当代科技前沿案例素材库（万能嫁接 600+ 字论述题）</h2>
-        <p>针对新课程《马克思主义与当代科技》的鲜明时代导向，精选 <strong>${allCases.length} 个高辨识度前沿科技专题</strong>。每个专题给出可直接默写的精炼事实描述、精准对应的马克思主义理论考点与考场衔接示范句，考场上按需组合即可大幅提升论述深度与字数。</p>
-      </div>
-
-      <div class="filter-bar" id="case-tag-bar">
-        ${tags.map(t => `<button class="chip-btn ${activeCaseTag === t ? 'active' : ''}" data-tag="${escapeAttr(t)}">${t === 'all' ? '全部前沿专题 (' + allCases.length + ')' : escapeHTML(t)}</button>`).join('')}
-      </div>
-
-      <div class="case-grid">
-        ${filtered.map(cs => {
-          const inNb = !!state.notebook[cs.id];
-          return `
-            <article class="case-card" id="${cs.id}">
-              <div class="case-card-head">
-                <div>
-                  <div style="display:flex;gap:6px;flex-wrap:wrap;">
-                    ${(cs.tags || []).map(tg => `<span class="tier-tag tier-cyan">${escapeHTML(tg)}</span>`).join('')}
-                  </div>
-                  <h3 class="case-title">${escapeHTML(cs.title)}</h3>
-                </div>
-                <button class="btn-xs btn-outline btn-fav" style="flex:none;"
-                  data-fav-id="${cs.id}"
-                  data-fav-title="${escapeAttr(cs.title)}"
-                  data-fav-source="当代科技前沿案例"
-                  data-fav-route="cases"
-                  data-fav-anchor="${cs.id}"
-                  data-fav-excerpt="${escapeAttr(stripTags(cs.fact).slice(0, 140))}">
-                  ${inNb ? '★ 已收藏' : '☆ 收藏'}
-                </button>
-              </div>
-              <div class="case-fact"><strong>📌 可直接写入答卷的精炼事实：</strong>${cs.fact}</div>
-              <div class="case-theory-links">
-                <strong style="color:var(--primary);font-size:13px;">🔗 精准对接的马克思主义理论考点：</strong>
-                ${(cs.theories || []).map(th => `<div>• <strong>${escapeHTML(th.name)}</strong>：${th.angle}</div>`).join('')}
-              </div>
-              <div class="case-usage">
-                <strong style="color:var(--warn);">✍️ 考场“以案证理”衔接示范段：</strong><br/>${cs.demoParagraph}
+                <textarea class="draft-textarea" data-draft-id="${es.id}" rows="6" placeholder="试着不看上面，按【①破题 → ②理论分点 → ③案例 → ④升华】默写一遍提纲与正文...">${escapeHtml(draft)}</textarea>
               </div>
             </article>
           `;
@@ -746,505 +688,573 @@
       </div>
     `;
 
-    root.querySelectorAll('#case-tag-bar .chip-btn').forEach(btn => {
+    root.querySelectorAll('[data-ff]').forEach(btn => {
       btn.addEventListener('click', () => {
-        activeCaseTag = btn.dataset.tag;
-        renderCases(root, tocList);
-        applyClozeMode();
+        state.formulaFilter = btn.dataset.ff;
+        saveState();
+        renderFormulas(root, tocList);
+        bindClozeClicks(root);
       });
     });
 
-    bindInteractive(root);
+    root.querySelectorAll('.btn-toggle-draft').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const box = btn.closest('.sprint-essay-card').querySelector('.essay-draft-box');
+        if (box) box.classList.toggle('hidden');
+      });
+    });
 
-    setTOC(tocList, [
-      { id: 'cases-top', text: '案例库总览' },
-      ...filtered.map(c => ({ id: c.id, text: c.shortTitle || c.title }))
-    ]);
+    root.querySelectorAll('.draft-textarea').forEach(ta => {
+      ta.addEventListener('input', () => {
+        const id = ta.dataset.draftId;
+        state.drafts[id] = ta.value;
+        saveState();
+        const cnt = ta.value.replace(/\s+/g, '').length;
+        const card = ta.closest('.sprint-essay-card');
+        const cEl = card.querySelector('.draft-counter');
+        if (cEl) {
+          cEl.classList.toggle('ok', cnt >= 600);
+          cEl.innerHTML = `已写 <strong>${cnt}</strong> 字（目标 600+ 字）`;
+        }
+        const tBtn = card.querySelector('.btn-toggle-draft');
+        if (tBtn) tBtn.textContent = `✍️ 600字默写练笔（当前 ${cnt} 字）`;
+      });
+    });
+
+    root.querySelectorAll('.btn-copy-formula').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const es = all.find(e => e.id === btn.dataset.copyId);
+        if (!es) return;
+        const txt = `【题目】${es.question}\n\n` + es.parts.map(p => `${p.label}\n${stripTags(p.text)}`).join('\n\n');
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          navigator.clipboard.writeText(txt).then(() => {
+            btn.textContent = '✓ 已复制';
+            setTimeout(() => { btn.textContent = '📋 复制纯文本答案'; }, 1600);
+          });
+        }
+      });
+    });
+
+    bindFavButtons(root);
+
+    if (tocList) {
+      const toc = [
+        { id: 'f-top', text: '⚡ 模板说明与筛选' },
+        { id: 'universal-formula', text: '四段式万能公式' },
+        ...list.map(es => ({ id: es.id, text: `${es.rank.split('·')[0].trim()} ${es.question.slice(0, 14)}…` }))
+      ];
+      tocList.innerHTML = toc.map(t => `<a class="toc-link" data-scroll="${t.id}">${escapeHtml(t.text)}</a>`).join('');
+      bindTocLinks(tocList);
+    }
   }
 
-  /* ===== 5. 对比辨析与互动翻翻卡中心 ===== */
-  function renderMemory(root, tocList) {
-    const mem = window.MKS_COURSE.memory || {};
-    const cards = mem.flashcards || [];
-    const tables = mem.comparisons || [];
-    const quotes = mem.quotes || [];
+  // ==================== 4. PPT 三行万能案例卡 ====================
+  function renderCases(root, tocList) {
+    const all = window.MKS_SPRINT.cases || [];
+    const cf = state.caseFilter || 'all';
+    const list = cf === 'all' ? all : all.filter(c => c.pillar === cf);
 
-    const cats = ['all', '绪论与自然观', '科技观与流派', '方法论与科学精神', '科技社会论与伦理', '中国马克思主义科技观'];
-    flashState.list = flashState.filter === 'all' ? cards : cards.filter(c => c.category === flashState.filter);
-    if (flashState.idx >= flashState.list.length) flashState.idx = 0;
-
-    const cur = flashState.list[flashState.idx];
-    const masteredCnt = cards.filter(c => state.masteredCards[c.id]).length;
+    const cats = ['all', '中国化科技观', '科技社会影响', '科技伦理治理'];
 
     root.innerHTML = `
-      <div class="hero-card" id="mem-top">
-        <h2>⚡ 闭卷速记、核心辨析与考场金句中心</h2>
-        <p>专为考前高效巩固打造：先用<strong>互动翻翻卡（${cards.length} 张高频必背词条）</strong>循环刷背核心要点，再对照<strong>${tables.length} 张深度对比辨析表</strong>彻底理清易混概念与哲学流派，最后背熟 <strong>${quotes.length} 条经典原话金句</strong>，在 600 字论述题中轻松拔高理论站位。</p>
-      </div>
-
-      <section class="card" id="mem-flashcards">
-        <div class="card-title">
-          <span>🃏 高频必背互动翻翻卡（已背熟 ${masteredCnt} / ${cards.length} 张）</span>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;">
-            <button class="btn-xs btn-outline" id="fc-shuffle">🔀 随机打乱</button>
-            <button class="btn-xs btn-ghost" id="fc-reset-master">重置背诵记录</button>
-          </div>
+      <div class="ch-header" id="c-top">
+        <div class="ch-header-meta">
+          <span class="tier-tag tier-cyan">100% 源自老师 2025–2026 原版 PPT</span>
+          <span class="tier-tag tier-ok">每张只背 3 行 · 考场直接当论据</span>
         </div>
-        <div class="filter-bar" id="fc-cat-bar">
-          ${cats.map(c => `<button class="chip-btn ${flashState.filter === c ? 'active' : ''}" data-fcat="${escapeAttr(c)}">${c === 'all' ? '全部卡片' : escapeHTML(c)}</button>`).join('')}
-        </div>
-
-        ${cur ? `
-          <div class="flashcard-controls">
-            <span class="tier-tag tier-primary">${escapeHTML(cur.category)} · 第 ${flashState.idx + 1} / ${flashState.list.length} 张</span>
-            <span class="tier-tag ${state.masteredCards[cur.id] ? 'tier-ok' : 'tier-warn'}">${state.masteredCards[cur.id] ? '✓ 已背熟' : '○ 待强化'}</span>
-          </div>
-          <div class="flashcard-stage">
-            <div class="flashcard-inner" id="fc-card-box">
-              <div class="flashcard-front-q">${escapeHTML(cur.q)}</div>
-              <div class="flashcard-hint">${flashState.flipped ? '点击卡片收起答案' : '点击卡片任意位置翻转核对核心得分要点 ▾'}</div>
-              <div class="flashcard-back ${flashState.flipped ? '' : 'hidden'}">${cur.a}</div>
-            </div>
-          </div>
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-            <button class="btn-sm btn-outline" id="fc-prev">← 上一张</button>
-            <div style="display:flex;gap:8px;">
-              <button class="btn-sm ${state.masteredCards[cur.id] ? 'btn-ok' : 'btn-outline'}" id="fc-toggle-master">${state.masteredCards[cur.id] ? '✓ 已背熟（点击取消）' : '✓ 标记已背熟'}</button>
-              <button class="btn-sm btn-primary" id="fc-next">下一张 →</button>
-            </div>
-          </div>
-        ` : '<p style="color:var(--text-3);">当前分类暂无卡片。</p>'}
-      </section>
-
-      <section class="card" id="mem-tables">
-        <div class="card-title">
-          <span>⚖️ 闭卷核心对比辨析总表（共 ${tables.length} 组）</span>
-          <span class="tier-tag tier-cyan">配合顶部「关键词抽背」可做表格默写</span>
-        </div>
-        ${tables.map(tb => `
-          <div id="${tb.id}" style="margin-bottom:22px;">
-            <h4 style="margin:0 0 6px;font-size:15.5px;color:var(--primary);">${escapeHTML(tb.title)}</h4>
-            ${tb.note ? `<p style="margin:0 0 8px;font-size:13px;color:var(--text-3);">${escapeHTML(tb.note)}</p>` : ''}
-            ${tb.html}
-          </div>
-        `).join('')}
-      </section>
-
-      <section class="card" id="mem-quotes">
-        <div class="card-title">
-          <span>✨ 考场高分理论金句库（马恩经典原话 + 新时代科技金句）</span>
-          <span class="tier-tag tier-warn">每篇论述引用 1–2 句，理论高度立显</span>
-        </div>
-        <div class="quote-grid">
-          ${quotes.map(q => `
-            <div class="quote-card">
-              <div class="quote-text">“${q.text}”</div>
-              <div class="quote-use"><strong>来源：</strong>${escapeHTML(q.source)} ｜ <strong>适用题型：</strong>${escapeHTML(q.use)}</div>
-            </div>
+        <h2>📦 老师 PPT 原版「三行万能案例卡」（共 ${all.length} 张）</h2>
+        <p class="ch-header-summary">论述题想拿 85+ 必须有鲜活案例和硬核数据支撑！每张卡只留 3 行：<strong>事实数据 + 对应马哲理论 + 适用哪道大题</strong>，考前扫一遍就能信手拈来。</p>
+        <div class="filter-bar" style="margin-top:14px;margin-bottom:0;">
+          ${cats.map(k => `
+            <button type="button" class="chip-btn ${cf === k ? 'active' : ''}" data-cf="${k}">${k === 'all' ? `全部案例 (${all.length})` : k}</button>
           `).join('')}
         </div>
-      </section>
+      </div>
+
+      <div class="case-grid sprint-case-grid">
+        ${list.map(c => {
+          const saved = !!state.notebook[c.id];
+          return `
+            <article class="case-card" id="${c.id}">
+              <div class="case-head">
+                <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                  <span class="tier-tag tier-cyan">${c.pillar}</span>
+                  <span class="tier-tag tier-ppt">${c.tag}</span>
+                </div>
+                <button type="button" class="btn-xs ${saved ? 'btn-ok' : 'btn-outline'} btn-fav-item" data-fav-id="${c.id}" data-fav-kind="case">
+                  ${saved ? '★ 已收藏' : '☆ 收藏'}
+                </button>
+              </div>
+              <h3 class="case-title">${escapeHtml(c.title)}</h3>
+              <div class="case-row"><strong>① 考场事实/数据：</strong>${c.fact}</div>
+              <div class="case-row"><strong>② 扣题理论点：</strong>${c.theory}</div>
+              <div class="case-app">${escapeHtml(c.applicable)}</div>
+            </article>
+          `;
+        }).join('')}
+      </div>
     `;
 
-    root.querySelectorAll('#fc-cat-bar .chip-btn').forEach(btn => {
+    root.querySelectorAll('[data-cf]').forEach(btn => {
       btn.addEventListener('click', () => {
-        flashState.filter = btn.dataset.fcat;
-        flashState.idx = 0;
-        flashState.flipped = false;
-        renderMemory(root, tocList);
-        applyClozeMode();
+        state.caseFilter = btn.dataset.cf;
+        saveState();
+        renderCases(root, tocList);
+        bindClozeClicks(root);
       });
     });
 
-    const box = root.querySelector('#fc-card-box');
-    if (box) {
-      box.addEventListener('click', () => {
-        flashState.flipped = !flashState.flipped;
-        renderMemory(root, tocList);
-        applyClozeMode();
-      });
+    bindFavButtons(root);
+
+    if (tocList) {
+      tocList.innerHTML = [
+        { id: 'c-top', text: '📦 案例卡总览' },
+        ...list.map(c => ({ id: c.id, text: c.title }))
+      ].map(t => `<a class="toc-link" data-scroll="${t.id}">${escapeHtml(t.text)}</a>`).join('');
+      bindTocLinks(tocList);
     }
-    const prev = root.querySelector('#fc-prev');
-    if (prev) prev.addEventListener('click', () => {
-      flashState.idx = (flashState.idx - 1 + flashState.list.length) % flashState.list.length;
-      flashState.flipped = false;
-      renderMemory(root, tocList);
-      applyClozeMode();
-    });
-    const next = root.querySelector('#fc-next');
-    if (next) next.addEventListener('click', () => {
-      flashState.idx = (flashState.idx + 1) % flashState.list.length;
-      flashState.flipped = false;
-      renderMemory(root, tocList);
-      applyClozeMode();
-    });
-    const shuf = root.querySelector('#fc-shuffle');
-    if (shuf) shuf.addEventListener('click', () => {
-      if (flashState.list.length > 1) {
-        flashState.idx = Math.floor(Math.random() * flashState.list.length);
-        flashState.flipped = false;
-        renderMemory(root, tocList);
-        applyClozeMode();
-      }
-    });
-    const tm = root.querySelector('#fc-toggle-master');
-    if (tm && cur) tm.addEventListener('click', () => {
-      if (state.masteredCards[cur.id]) delete state.masteredCards[cur.id];
-      else state.masteredCards[cur.id] = true;
-      saveState();
-      renderMemory(root, tocList);
-      applyClozeMode();
-    });
-    const rm = root.querySelector('#fc-reset-master');
-    if (rm) rm.addEventListener('click', () => {
-      state.masteredCards = {};
-      saveState();
-      renderMemory(root, tocList);
-      applyClozeMode();
-    });
-
-    bindInteractive(root);
-
-    setTOC(tocList, [
-      { id: 'mem-top', text: '速记中心概览' },
-      { id: 'mem-flashcards', text: '🃏 互动翻翻卡抽背' },
-      { id: 'mem-tables', text: '⚖️ 对比辨析总表' },
-      ...tables.map(t => ({ id: t.id, text: '· ' + t.shortTitle })),
-      { id: 'mem-quotes', text: '✨ 考场高分金句库' }
-    ]);
   }
 
-  /* ===== 6. 重点背诵夹 ===== */
+  // ==================== 5. 28 张速背闪卡 & 4 张核心对比表 ====================
+  function renderFlashcards(root, tocList) {
+    const allCards = window.MKS_SPRINT.flashcards || [];
+    const tables = window.MKS_SPRINT.tables || [];
+    const cats = ['all', '理解科技观', '中国化科技观', '科技社会影响', '科技伦理治理'];
+
+    const pool = allCards.filter(c => {
+      if (state.cardCat !== 'all' && c.cat !== state.cardCat) return false;
+      if (state.cardOnlyUnmastered && state.masteredCards[c.id]) return false;
+      return true;
+    });
+
+    const masteredCnt = allCards.filter(c => state.masteredCards[c.id]).length;
+    const curIdx = pool.length ? Math.min(Math.max(state.cardIdx || 0, 0), pool.length - 1) : 0;
+    const card = pool[curIdx] || null;
+
+    root.innerHTML = `
+      <div class="ch-header" id="fc-top">
+        <div class="ch-header-meta">
+          <span class="tier-tag tier-amber">考前 1 小时手机狂刷神器</span>
+          <span class="tier-tag tier-ok">已掌握 ${masteredCnt} / ${allCards.length} 张</span>
+        </div>
+        <h2>🃏 28 张高频采分点翻转闪卡 &amp; 核心对比速记表</h2>
+        <p class="ch-header-summary">点击卡片翻转核对采分点；会了就点「✓ 已背熟」，考前勾选「仅看未掌握」精准清零薄弱项！</p>
+      </div>
+
+      <div class="card" id="fc-deck">
+        <div class="filter-bar">
+          ${cats.map(cat => `
+            <button type="button" class="chip-btn ${state.cardCat === cat ? 'active' : ''}" data-fc-cat="${cat}">${cat === 'all' ? `全部 (${allCards.length})` : cat}</button>
+          `).join('')}
+          <button type="button" class="chip-btn ${state.cardOnlyUnmastered ? 'active' : ''}" id="btn-fc-unmastered">🎯 仅看未掌握</button>
+        </div>
+
+        ${card ? `
+          <div class="flashcard-stage" id="flashcard-box" title="点击翻转查看采分答案">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="tier-tag tier-cyan">${card.cat}</span>
+              <span style="font-size:12.5px;color:var(--text-3);">第 <strong>${curIdx + 1}</strong> / ${pool.length} 张 ${state.masteredCards[card.id] ? '· ✅ 已背熟' : ''}</span>
+            </div>
+            <div class="flashcard-front-q">${escapeHtml(card.q)}</div>
+            <div class="flashcard-hint" id="fc-hint">👆 点击卡片任意位置翻开核心采分点</div>
+            <div class="flashcard-back hidden" id="fc-back">
+              <strong>✅ 采分点速记：</strong><br>${escapeHtml(card.a)}
+            </div>
+          </div>
+          <div class="fc-controls">
+            <button type="button" class="btn btn-outline" id="btn-fc-prev">← 上一张</button>
+            <button type="button" class="btn ${state.masteredCards[card.id] ? 'btn-ok' : 'btn-primary'}" id="btn-fc-master">
+              ${state.masteredCards[card.id] ? '✓ 已背熟（点击取消）' : '✓ 标记已背熟并下一张'}
+            </button>
+            <button type="button" class="btn btn-outline" id="btn-fc-next">下一张 →</button>
+          </div>
+        ` : `
+          <div class="card" style="text-align:center;padding:34px 16px;margin:0;">
+            <p style="font-size:17px;font-weight:700;margin:0 0 10px;">🎉 当前分类下的采分闪卡已全部背熟！</p>
+            <button type="button" class="btn btn-outline" id="btn-fc-reset-filter">显示全部闪卡再刷一轮</button>
+          </div>
+        `}
+      </div>
+
+      <div id="fc-tables">
+        ${tables.map((tb, ti) => `
+          <div class="card" id="tb-${ti}">
+            <h3 class="card-title">📊 ${escapeHtml(tb.title)}</h3>
+            <table class="data-table">
+              <thead>
+                <tr>${tb.headers.map(h => `<th>${escapeHtml(h)}</th>`).join('')}</tr>
+              </thead>
+              <tbody>
+                ${tb.rows.map(r => `<tr>${r.map((cell, ci) => `<td>${ci === 0 ? `<strong>${escapeHtml(cell)}</strong>` : escapeHtml(cell)}</td>`).join('')}</tr>`).join('')}
+              </tbody>
+            </table>
+          </div>
+        `).join('')}
+      </div>
+    `;
+
+    root.querySelectorAll('[data-fc-cat]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        state.cardCat = btn.dataset.fcCat;
+        state.cardIdx = 0;
+        saveState();
+        renderFlashcards(root, tocList);
+      });
+    });
+
+    const unmBtn = root.querySelector('#btn-fc-unmastered');
+    if (unmBtn) {
+      unmBtn.addEventListener('click', () => {
+        state.cardOnlyUnmastered = !state.cardOnlyUnmastered;
+        state.cardIdx = 0;
+        saveState();
+        renderFlashcards(root, tocList);
+      });
+    }
+
+    const resetBtn = root.querySelector('#btn-fc-reset-filter');
+    if (resetBtn) {
+      resetBtn.addEventListener('click', () => {
+        state.cardOnlyUnmastered = false;
+        state.cardCat = 'all';
+        state.cardIdx = 0;
+        saveState();
+        renderFlashcards(root, tocList);
+      });
+    }
+
+    const fcBox = root.querySelector('#flashcard-box');
+    if (fcBox && card) {
+      fcBox.addEventListener('click', () => {
+        const back = root.querySelector('#fc-back');
+        const hint = root.querySelector('#fc-hint');
+        if (back) back.classList.toggle('hidden');
+        if (hint && back) hint.textContent = back.classList.contains('hidden') ? '👆 点击卡片翻开答案' : '👆 再次点击收起答案';
+      });
+    }
+
+    const prevBtn = root.querySelector('#btn-fc-prev');
+    const nextBtn = root.querySelector('#btn-fc-next');
+    const masterBtn = root.querySelector('#btn-fc-master');
+    if (prevBtn && pool.length) {
+      prevBtn.addEventListener('click', () => {
+        state.cardIdx = (curIdx - 1 + pool.length) % pool.length;
+        saveState();
+        renderFlashcards(root, tocList);
+      });
+    }
+    if (nextBtn && pool.length) {
+      nextBtn.addEventListener('click', () => {
+        state.cardIdx = (curIdx + 1) % pool.length;
+        saveState();
+        renderFlashcards(root, tocList);
+      });
+    }
+    if (masterBtn && card) {
+      masterBtn.addEventListener('click', () => {
+        if (state.masteredCards[card.id]) {
+          delete state.masteredCards[card.id];
+        } else {
+          state.masteredCards[card.id] = true;
+          if (!state.cardOnlyUnmastered && pool.length > 1) {
+            state.cardIdx = (curIdx + 1) % pool.length;
+          }
+        }
+        saveState();
+        updateChrome();
+        renderFlashcards(root, tocList);
+      });
+    }
+
+    if (tocList) {
+      const toc = [
+        { id: 'fc-top', text: '🃏 闪卡说明' },
+        { id: 'fc-deck', text: '翻翻卡自测台' },
+        ...tables.map((t, i) => ({ id: `tb-${i}`, text: t.title.slice(0, 18) + '…' }))
+      ];
+      tocList.innerHTML = toc.map(t => `<a class="toc-link" data-scroll="${t.id}">${escapeHtml(t.text)}</a>`).join('');
+      bindTocLinks(tocList);
+    }
+  }
+
+  // ==================== 6. 我的重点背诵夹 ====================
+  function bindFavButtons(container) {
+    container.querySelectorAll('.btn-fav-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const id = btn.dataset.favId;
+        const kind = btn.dataset.favKind;
+        if (state.notebook[id]) {
+          delete state.notebook[id];
+        } else if (kind === 'formula') {
+          const es = (window.MKS_SPRINT.essays || []).find(e => e.id === id);
+          if (es) {
+            state.notebook[id] = {
+              id,
+              kind: '公式模板',
+              title: `${es.rank} · ${es.question}`,
+              sub: es.skeleton,
+              jumpRoute: 'formulas',
+              jumpAnchor: es.id
+            };
+          }
+        } else if (kind === 'case') {
+          const c = (window.MKS_SPRINT.cases || []).find(x => x.id === id);
+          if (c) {
+            state.notebook[id] = {
+              id,
+              kind: 'PPT案例卡',
+              title: c.title,
+              sub: stripTags(c.fact + ' ｜ ' + c.theory),
+              jumpRoute: 'cases',
+              jumpAnchor: c.id
+            };
+          }
+        }
+        saveState();
+        updateChrome();
+        const saved = !!state.notebook[id];
+        btn.className = `btn-xs ${saved ? 'btn-ok' : 'btn-outline'} btn-fav-item`;
+        btn.textContent = saved ? (kind === 'formula' ? '★ 已入背诵夹' : '★ 已收藏') : (kind === 'formula' ? '☆ 收藏背诵' : '☆ 收藏');
+      });
+    });
+  }
+
   function renderNotebook(root, tocList) {
     const items = Object.values(state.notebook || {});
     root.innerHTML = `
-      <div class="hero-card" id="nb-top">
-        <h2>⭐ 个人重点背诵夹（已收藏 ${items.length} 项）</h2>
-        <p>集中收纳考前需要反复背诵的高频论述母题与当代科技前沿案例，支持一键跳转原题演练或随时移除。</p>
+      <div class="ch-header" id="nb-top">
+        <div class="ch-header-meta"><span class="tier-tag tier-core">考前最后 30 分钟集中过一遍</span></div>
+        <h2>⭐ 我的重点背诵夹（共 ${items.length} 条）</h2>
+        <p class="ch-header-summary">在公式化答题模板或 PPT 案例卡上点击「☆ 收藏」，最怕忘的重点就会汇总在这里。</p>
       </div>
       ${items.length === 0 ? `
-        <div class="card" style="text-align:center;padding:40px 20px;">
-          <p style="font-size:15px;color:var(--text-2);margin:0 0 14px;">当前背诵夹为空。可在「600字高频论述母题」或「当代科技前沿案例库」点击 <code>☆ 收藏</code> 加入重点条目。</p>
-          <button class="btn btn-primary" data-jump-route="essays">去挑选高频论述母题 →</button>
+        <div class="card" style="text-align:center;padding:38px 20px;">
+          <p style="font-size:16px;margin:0 0 12px;">背诵夹还是空的 ✨</p>
+          <p style="color:var(--text-3);margin:0 0 18px;">推荐先把【TOP 1 科技自立自强】和【TOP 6/7 科技伦理与治理】加入背诵夹反复刷背。</p>
+          <button type="button" class="btn btn-primary" data-jump-route="formulas">去挑选必背模板 →</button>
         </div>
       ` : items.map(it => `
         <div class="card">
-          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:12px;">
+          <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:10px;flex-wrap:wrap;margin-bottom:8px;">
             <div>
-              <span class="tier-tag tier-primary">${escapeHTML(it.source || '重点条目')}</span>
-              <h3 style="margin:6px 0 6px;font-size:16px;">${escapeHTML(it.title)}</h3>
-              <p style="margin:0;font-size:13.2px;color:var(--text-2);">${escapeHTML(it.excerpt || '')}</p>
+              <span class="tier-tag tier-cyan" style="margin-right:6px;">${escapeHtml(it.kind)}</span>
+              <strong style="font-size:15.5px;">${escapeHtml(it.title)}</strong>
             </div>
-            <div style="display:flex;gap:6px;flex-shrink:0;">
-              <button class="btn-sm btn-primary btn-nb-jump" data-route="${escapeAttr(it.route)}" data-anchor="${escapeAttr(it.anchor || '')}">跳转复习</button>
-              <button class="btn-sm btn-ghost btn-nb-del" data-id="${escapeAttr(it.id)}">移出</button>
+            <div style="display:flex;gap:6px;">
+              <button type="button" class="btn-xs btn-outline" data-jump-route="${it.jumpRoute}" data-jump-anchor="${it.jumpAnchor || ''}">去精背 →</button>
+              <button type="button" class="btn-xs btn-ghost btn-rm-nb" data-rm-id="${it.id}">移除</button>
             </div>
           </div>
+          <div style="font-size:13.5px;color:var(--text-2);line-height:1.7;">${escapeHtml(it.sub)}</div>
         </div>
       `).join('')}
     `;
 
     root.querySelectorAll('[data-jump-route]').forEach(el => {
-      el.addEventListener('click', () => {
-        if (el.dataset.jumpEssayCat) activeEssayCat = el.dataset.jumpEssayCat;
-        navigate(el.dataset.jumpRoute, el.dataset.jumpAnchor || '');
-      });
+      el.addEventListener('click', () => navigate(el.dataset.jumpRoute, el.dataset.jumpAnchor || ''));
     });
-    root.querySelectorAll('.btn-nb-jump').forEach(btn => {
-      btn.addEventListener('click', () => navigate(btn.dataset.route, btn.dataset.anchor));
-    });
-    root.querySelectorAll('.btn-nb-del').forEach(btn => {
+    root.querySelectorAll('.btn-rm-nb').forEach(btn => {
       btn.addEventListener('click', () => {
-        delete state.notebook[btn.dataset.id];
+        delete state.notebook[btn.dataset.rmId];
         saveState();
         updateChrome();
         renderNotebook(root, tocList);
       });
     });
 
-    setTOC(tocList, [{ id: 'nb-top', text: `重点背诵夹 (${items.length})` }]);
+    if (tocList) tocList.innerHTML = `<a class="toc-link active">背诵夹 (${items.length})</a>`;
   }
 
-  /* ===== 公共交互绑定（步进器 / 挖空点击 / 收藏按钮） ===== */
-  function bindInteractive(root) {
-    // 步进论证器
-    root.querySelectorAll('.stepper-card').forEach(card => {
-      const steps = Array.from(card.querySelectorAll('.stepper-step'));
-      const curEl = card.querySelector('.st-cur');
-      let shown = 1;
-      function sync() {
-        steps.forEach((s, i) => s.classList.toggle('hidden', i >= shown));
-        if (curEl) curEl.textContent = shown;
-      }
-      const nextBtn = card.querySelector('.btn-st-next');
-      const allBtn = card.querySelector('.btn-st-all');
-      const resetBtn = card.querySelector('.btn-st-reset');
-      if (nextBtn) nextBtn.addEventListener('click', () => { if (shown < steps.length) { shown++; sync(); } });
-      if (allBtn) allBtn.addEventListener('click', () => { shown = steps.length; sync(); });
-      if (resetBtn) resetBtn.addEventListener('click', () => { shown = 1; sync(); });
-    });
-
-    // 挖空词点击单独揭晓/隐藏
-    root.querySelectorAll('.cloze').forEach(el => {
-      el.title = '抽背模式下点击显现/隐藏该关键词';
-      el.addEventListener('click', e => {
-        if (!document.body.classList.contains('cloze-active')) return;
-        e.stopPropagation();
-        el.classList.toggle('revealed');
-      });
-    });
-
-    // 收藏按钮
-    root.querySelectorAll('.btn-fav').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = btn.dataset.favId;
-        if (state.notebook[id]) {
-          delete state.notebook[id];
-          btn.textContent = btn.dataset.favSource.includes('母题') ? '☆ 收藏背诵' : '☆ 收藏';
-        } else {
-          state.notebook[id] = {
-            id,
-            title: btn.dataset.favTitle,
-            source: btn.dataset.favSource,
-            route: btn.dataset.favRoute,
-            anchor: btn.dataset.favAnchor || '',
-            excerpt: btn.dataset.favExcerpt || ''
-          };
-          btn.textContent = btn.dataset.favSource.includes('母题') ? '★ 已加入背诵夹' : '★ 已收藏';
-        }
-        saveState();
-        updateChrome();
-      });
-    });
-  }
-
-  function setTOC(tocList, items) {
-    if (!tocList) return;
-    tocList.innerHTML = items.map((t, i) =>
-      `<a class="toc-link ${i === 0 ? 'active' : ''}" data-scroll="${escapeAttr(t.id)}">${escapeHTML(t.text)}</a>`
-    ).join('');
-    tocList.querySelectorAll('.toc-link').forEach(a => {
-      a.addEventListener('click', () => {
-        tocList.querySelectorAll('.toc-link').forEach(x => x.classList.remove('active'));
-        a.classList.add('active');
-        const target = document.getElementById(a.dataset.scroll);
-        if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
-    });
-  }
-
-  /* ===== 全局即时搜索 ===== */
-  function buildSearchIndex() {
-    const idx = [];
-    getChapters().forEach(ch => {
-      (ch.sections || []).forEach(sec => {
-        idx.push({
-          title: `${ch.badge || ('第' + ch.id + '章')} · ${sec.title}`,
-          sub: stripTags(sec.intuition || sec.content).slice(0, 120),
-          hay: `${ch.title} ${sec.title} ${stripTags(sec.intuition)} ${stripTags(sec.content)}`.toLowerCase(),
-          route: `ch-${ch.id}`,
-          anchor: sec.id,
-          tag: '理论章节'
-        });
-      });
-    });
-    (window.MKS_COURSE.essays || []).forEach(es => {
-      idx.push({
-        title: es.title,
-        sub: stripTags(es.modelAnswer).slice(0, 120),
-        hay: `${es.title} ${es.category} ${stripTags(es.modelAnswer)} ${stripTags((es.skeleton || []).map(s => s.points).join(' '))}`.toLowerCase(),
-        route: 'essays',
-        anchor: es.id,
-        tag: '600字母题'
-      });
-    });
-    (window.MKS_COURSE.cases || []).forEach(cs => {
-      idx.push({
-        title: cs.title,
-        sub: stripTags(cs.fact).slice(0, 120),
-        hay: `${cs.title} ${(cs.tags || []).join(' ')} ${stripTags(cs.fact)} ${stripTags(cs.demoParagraph)}`.toLowerCase(),
-        route: 'cases',
-        anchor: cs.id,
-        tag: '科技案例'
-      });
-    });
-    ((window.MKS_COURSE.memory || {}).comparisons || []).forEach(tb => {
-      idx.push({
-        title: tb.title,
-        sub: stripTags(tb.html).slice(0, 120),
-        hay: `${tb.title} ${tb.note || ''} ${stripTags(tb.html)}`.toLowerCase(),
-        route: 'memory',
-        anchor: tb.id,
-        tag: '对比辨析'
-      });
-    });
-    return idx;
-  }
-
-  function initSearch() {
-    const input = document.getElementById('global-search');
-    const dd = document.getElementById('search-dropdown');
-    if (!input || !dd) return;
-    const index = buildSearchIndex();
-
-    function run(q) {
-      const kw = q.trim().toLowerCase();
-      if (!kw) { dd.classList.add('hidden'); dd.innerHTML = ''; return; }
-      const hits = index.filter(it => it.hay.includes(kw)).slice(0, 14);
-      if (!hits.length) {
-        dd.innerHTML = '<div style="padding:12px;font-size:13px;color:var(--text-3);">未找到匹配内容，可尝试搜索“异化”“库恩”“默顿”“生态”“AI”“新质生产力”。</div>';
-      } else {
-        dd.innerHTML = hits.map((h, i) => `
-          <div class="search-item" data-hi="${i}">
-            <div class="search-item-title"><span class="tier-tag tier-cyan">${escapeHTML(h.tag)}</span><span>${escapeHTML(h.title)}</span></div>
-            <div class="search-item-sub">${escapeHTML(h.sub)}</div>
-          </div>
-        `).join('');
-        dd.querySelectorAll('.search-item').forEach(el => {
-          el.addEventListener('click', () => {
-            const item = hits[Number(el.dataset.hi)];
-            dd.classList.add('hidden');
-            input.value = '';
-            if (item.route === 'essays') activeEssayCat = 'all';
-            if (item.route === 'cases') activeCaseTag = 'all';
-            navigate(item.route, item.anchor);
-          });
-        });
-      }
-      dd.classList.remove('hidden');
-    }
-
-    input.addEventListener('input', () => run(input.value));
-    input.addEventListener('focus', () => { if (input.value.trim()) run(input.value); });
-    document.addEventListener('click', e => {
-      if (!e.target.closest('.topbar-center')) dd.classList.add('hidden');
-    });
-    document.addEventListener('keydown', e => {
-      if (e.key === '/' && document.activeElement !== input && !['INPUT', 'TEXTAREA'].includes(document.activeElement.tagName)) {
-        e.preventDefault();
-        input.focus();
-      } else if (e.key === 'Escape') {
-        dd.classList.add('hidden');
-        input.blur();
-      }
-    });
-  }
-
-  /* ===== 专注计时器与深空氛围音 ===== */
-  function fmtTime(sec) {
+  // ==================== 计时器 & 搜索 & 初始化 ====================
+  function formatTime(sec) {
     const h = String(Math.floor(sec / 3600)).padStart(2, '0');
     const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
     const s = String(sec % 60).padStart(2, '0');
     return `${h}:${m}:${s}`;
   }
 
-  function initTimerAndSound() {
+  function initTimer() {
     const disp = document.getElementById('timer-display');
-    const btnT = document.getElementById('btn-timer-toggle');
-    const btnR = document.getElementById('btn-timer-reset');
-    if (disp) disp.textContent = fmtTime(state.timerSeconds || 0);
+    const toggle = document.getElementById('btn-timer-toggle');
+    const reset = document.getElementById('btn-timer-reset');
+    if (!disp || !toggle || !reset) return;
+    disp.textContent = formatTime(state.timerSeconds || 0);
+    toggle.addEventListener('click', () => {
+      if (timerInterval) {
+        clearInterval(timerInterval);
+        timerInterval = null;
+        toggle.textContent = '继续';
+        saveState();
+      } else {
+        toggle.textContent = '暂停';
+        timerInterval = setInterval(() => {
+          state.timerSeconds = (state.timerSeconds || 0) + 1;
+          disp.textContent = formatTime(state.timerSeconds);
+          if (state.timerSeconds % 15 === 0) saveState();
+        }, 1000);
+      }
+    });
+    reset.addEventListener('click', () => {
+      if (timerInterval) { clearInterval(timerInterval); timerInterval = null; toggle.textContent = '开始'; }
+      state.timerSeconds = 0;
+      disp.textContent = '00:00:00';
+      saveState();
+    });
+  }
 
-    if (btnT) {
-      btnT.addEventListener('click', () => {
-        if (timerRunning) {
-          clearInterval(timerInterval);
-          timerRunning = false;
-          btnT.textContent = '继续';
-        } else {
-          timerRunning = true;
-          btnT.textContent = '暂停';
-          timerInterval = setInterval(() => {
-            state.timerSeconds = (state.timerSeconds || 0) + 1;
-            if (disp) disp.textContent = fmtTime(state.timerSeconds);
-            if (state.timerSeconds % 5 === 0) saveState();
-          }, 1000);
+  function initSearch() {
+    const input = document.getElementById('global-search');
+    const dropdown = document.getElementById('search-dropdown');
+    if (!input || !dropdown) return;
+
+    document.addEventListener('keydown', e => {
+      if (e.key === '/' && document.activeElement !== input && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+        e.preventDefault();
+        input.focus();
+      } else if (e.key === 'Escape') {
+        dropdown.classList.add('hidden');
+        input.blur();
+      }
+    });
+
+    input.addEventListener('input', () => {
+      const q = input.value.trim().toLowerCase();
+      if (!q) { dropdown.classList.add('hidden'); return; }
+      const hits = searchIndex.filter(it => it.hay.includes(q) || it.title.toLowerCase().includes(q)).slice(0, 12);
+      if (!hits.length) {
+        dropdown.innerHTML = `<div class="search-item"><div class="search-item-sub">未找到“${escapeHtml(q)}”</div></div>`;
+      } else {
+        dropdown.innerHTML = hits.map((h, i) => `
+          <div class="search-item" data-hit="${i}">
+            <div class="search-item-title"><span>${escapeHtml(h.title)}</span><span class="nav-badge">${h.tag}</span></div>
+            <div class="search-item-sub">${escapeHtml(h.sub)}</div>
+          </div>
+        `).join('');
+        dropdown.querySelectorAll('.search-item').forEach((el, i) => {
+          el.addEventListener('click', () => {
+            dropdown.classList.add('hidden');
+            input.value = '';
+            navigate(hits[i].route, hits[i].anchor);
+          });
+        });
+      }
+      dropdown.classList.remove('hidden');
+    });
+
+    document.addEventListener('click', e => {
+      if (!e.target.closest('.topbar-center')) dropdown.classList.add('hidden');
+    });
+  }
+
+  function boot() {
+    buildSearchIndex();
+    updateChrome();
+    initTimer();
+    initSearch();
+
+    document.getElementById('sidebar').addEventListener('click', e => {
+      const btn = e.target.closest('.nav-item[data-route]');
+      if (btn) {
+        navigate(btn.dataset.route);
+        closeMobileOverlays();
+      }
+    });
+
+    document.getElementById('brand-home').addEventListener('click', () => {
+      navigate('home');
+      closeMobileOverlays();
+    });
+
+    document.getElementById('btn-sidebar-toggle').addEventListener('click', () => {
+      const sb = document.getElementById('sidebar');
+      const toc = document.getElementById('toc-panel');
+      if (isMobileReaderActive() || window.innerWidth <= 960) {
+        if (toc) toc.classList.remove('open-sheet');
+        sb.classList.toggle('open-mobile');
+        syncMobileBackdrop();
+      } else {
+        sb.classList.toggle('collapsed');
+      }
+    });
+
+    document.getElementById('btn-cloze-global').addEventListener('click', () => {
+      state.clozeGlobal = !state.clozeGlobal;
+      saveState();
+      updateChrome();
+    });
+
+    document.getElementById('btn-layout-mode').addEventListener('click', () => {
+      state.layoutMode = isMobileReaderActive() ? 'desktop' : 'mobile';
+      saveState();
+      updateChrome();
+    });
+
+    document.getElementById('btn-theme').addEventListener('click', () => {
+      state.theme = state.theme === 'dark' ? 'light' : 'dark';
+      saveState();
+      updateChrome();
+    });
+
+    const motionBtn = document.getElementById('btn-motion');
+    if (motionBtn) {
+      motionBtn.addEventListener('click', () => {
+        state.motion = state.motion === false ? true : false;
+        saveState();
+        updateChrome();
+      });
+    }
+
+    const soundBtn = document.getElementById('btn-cosmos-sound');
+    const soundVol = document.getElementById('cosmos-sound-vol');
+    if (soundBtn && window.MKS_COSMOS) {
+      soundBtn.addEventListener('click', () => {
+        const on = window.MKS_COSMOS.toggleSound();
+        soundBtn.textContent = on ? '🌌 深空白噪音：开' : '🌌 深空白噪音：关';
+        soundBtn.className = `btn-xs ${on ? 'btn-ok' : 'btn-outline'}`;
+      });
+    }
+    if (soundVol && window.MKS_COSMOS) {
+      soundVol.addEventListener('input', () => window.MKS_COSMOS.setVolume(parseFloat(soundVol.value)));
+    }
+
+    // 手机阅读模式抽屉、遮罩与底部 Dock 联动
+    const bd = document.getElementById('mobile-backdrop');
+    if (bd) bd.addEventListener('click', closeMobileOverlays);
+    const closeToc = document.getElementById('btn-close-toc-sheet');
+    if (closeToc) closeToc.addEventListener('click', closeMobileOverlays);
+
+    const dock = document.getElementById('mobile-dock');
+    if (dock) {
+      dock.addEventListener('click', e => {
+        const btn = e.target.closest('.dock-btn');
+        if (!btn) return;
+        const route = btn.dataset.dockRoute;
+        const act = btn.dataset.dockAct;
+        if (route) {
+          closeMobileOverlays();
+          navigate(route);
+        } else if (act === 'menu') {
+          const sb = document.getElementById('sidebar');
+          const toc = document.getElementById('toc-panel');
+          if (toc) toc.classList.remove('open-sheet');
+          if (sb) sb.classList.toggle('open-mobile');
+          syncMobileBackdrop();
         }
       });
     }
-    if (btnR) {
-      btnR.addEventListener('click', () => {
-        clearInterval(timerInterval);
-        timerRunning = false;
-        state.timerSeconds = 0;
-        saveState();
-        if (disp) disp.textContent = '00:00:00';
-        if (btnT) btnT.textContent = '开始';
-      });
-    }
 
-    const sBtn = document.getElementById('btn-cosmos-sound');
-    const sVol = document.getElementById('cosmos-sound-vol');
-    if (sBtn && window.MKS_COSMOS) {
-      sBtn.addEventListener('click', () => {
-        const on = window.MKS_COSMOS.toggleSound();
-        sBtn.textContent = on ? '🌌 深空氛围音：开' : '🌌 深空氛围音：关';
-        sBtn.classList.toggle('btn-primary', on);
-        sBtn.classList.toggle('btn-outline', !on);
-      });
-    }
-    if (sVol && window.MKS_COSMOS) {
-      sVol.addEventListener('input', () => window.MKS_COSMOS.setVolume(sVol.value));
-    }
+    window.addEventListener('resize', () => {
+      if (state.layoutMode === 'auto') updateChrome();
+    });
+
+    renderPage();
   }
 
-  /* ===== 初始化绑定 ===== */
-  function init() {
-    applyTheme();
-    applyMotion();
-    applyClozeMode();
-    applyTierFilter();
+  window.MKS_APP = { navigate };
 
-    document.getElementById('brand-home')?.addEventListener('click', () => navigate('home'));
-
-    document.getElementById('btn-sidebar-toggle')?.addEventListener('click', () => {
-      const sb = document.getElementById('sidebar');
-      if (!sb) return;
-      if (window.innerWidth <= 960) sb.classList.toggle('open-mobile');
-      else sb.classList.toggle('collapsed');
-    });
-
-    document.getElementById('btn-theme')?.addEventListener('click', () => {
-      state.theme = state.theme === 'light' ? 'dark' : 'light';
-      saveState();
-      applyTheme();
-    });
-
-    document.getElementById('btn-motion')?.addEventListener('click', () => {
-      state.motion = state.motion === false ? true : false;
-      saveState();
-      applyMotion();
-    });
-
-    document.getElementById('btn-cloze-global')?.addEventListener('click', () => {
-      state.clozeMode = !state.clozeMode;
-      saveState();
-      applyClozeMode();
-    });
-
-    document.querySelectorAll('.filter-pill').forEach(p => {
-      p.addEventListener('click', () => {
-        state.tierFilter = p.dataset.tier;
-        saveState();
-        applyTierFilter();
-      });
-    });
-
-    document.querySelectorAll('#nav-global .nav-item').forEach(btn => {
-      btn.addEventListener('click', () => navigate(btn.dataset.route));
-    });
-
-    initSearch();
-    initTimerAndSound();
-
-    const hashRoute = location.hash ? location.hash.slice(1) : '';
-    navigate(hashRoute || state.lastRoute || 'home');
-
-    window.addEventListener('hashchange', () => {
-      const r = location.hash ? location.hash.slice(1) : 'home';
-      if (r !== currentRoute) navigate(r);
-    });
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', boot);
+  } else {
+    boot();
   }
-
-  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
-  else init();
 })();
